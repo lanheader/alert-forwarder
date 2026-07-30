@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --sidebar: #1f2937;
+      --sidebar-soft: #374151;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #d9e2ec;
+      --line-strong: #c4d0dd;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --success: #0f766e;
+      --warning: #b45309;
+      --danger: #b42318;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+    }
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+    }
+    .sidebar {
+      background: linear-gradient(180deg, #1f2937 0%, #111827 100%);
+      color: #f9fafb;
+      padding: 22px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .brand {
+      padding: 8px 10px 18px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .brand small {
+      display: block;
+      color: rgba(255,255,255,0.6);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 11px;
+      margin-bottom: 10px;
+    }
+    .brand strong {
+      display: block;
+      font-size: 21px;
+      line-height: 1.25;
+      letter-spacing: 0.02em;
+    }
+    .side-nav {
+      display: grid;
+      gap: 8px;
+    }
+    .side-nav a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      color: rgba(255,255,255,0.78);
+      text-decoration: none;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+    .side-nav a::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.25);
+    }
+    .side-nav a.active {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-weight: 700;
+    }
+    .side-nav a.active::before {
+      background: #60a5fa;
+    }
+    .main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr);
+      align-items: center;
+      gap: 16px;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,0.88);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .topbar-left strong {
+      display: block;
+      font-size: 16px;
+    }
+    .topbar-left span,
+    .user-meta {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .topbar-right {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 12px;
+    }
+    .user-box {
+      text-align: right;
+    }
+    .logout button {
+      padding: 10px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .content {
+      padding: 22px 24px 32px;
+      display: grid;
+      gap: 18px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-soft);
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .panel-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .panel-body {
+      padding: 18px 20px 20px;
+    }
+    .filters {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      margin-bottom: 18px;
+    }
+    label {
+      display: grid;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    input, select {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .actions a,
+    .actions button,
+    .pager a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .actions button.primary {
+      border-color: transparent;
+      background: var(--accent);
+      color: #fff;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 860px;
+    }
+    th, td {
+      padding: 14px 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 14px;
+      line-height: 1.65;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    th {
+      color: var(--muted);
+      background: var(--surface-soft);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+    }
+    .pager-info {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pager-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pager a.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .empty {
+      padding: 22px;
+      border: 1px dashed var(--line-strong);
+      border-radius: 14px;
+      color: var(--muted);
+      background: #fff;
+      line-height: 1.75;
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .tag.level-critical, .tag.status-failed {
+      color: var(--danger);
+      background: rgba(180, 35, 24, 0.10);
+    }
+    .tag.level-warning {
+      color: var(--warning);
+      background: rgba(180, 83, 9, 0.12);
+    }
+    .tag.level-info, .tag.status-success {
+      color: var(--success);
+      background: rgba(15, 118, 110, 0.12);
+    }
+    .detail-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 700;
+    }
+    @media (max-width: 980px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        padding-bottom: 12px;
+      }
+      .topbar {
+        grid-template-columns: 1fr;
+        text-align: left;
+      }
+      .topbar-center {
+        text-align: left;
+      }
+      .topbar-right {
+        justify-content: space-between;
+      }
+      .content {
+        padding: 16px 14px 28px;
+      }
+      table {
+        min-width: 760px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <small>Alert Forwarder</small>
+        <strong>后台管理</strong>
+      </div>
+      <nav class="side-nav">
+        {{ range .Navigation }}
+        <a href="{{ .Href }}" class="{{ if .Active }}active{{ end }}">{{ .Label }}</a>
+        {{ end }}
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <strong>值守工作台</strong>
+          <span>告警转发与审计中心</span>
+        </div>
+        <div class="topbar-right">
+          <div class="user-box">
+            <strong>{{ .Username }}</strong>
+            <div class="user-meta">当前登录用户</div>
+          </div>
+          <form class="logout" method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+            <button type="submit">退出登录</button>
+          </form>
+        </div>
+      </header>
+
+      <section class="content">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>筛选条件</h2>
+              <p>筛选条件只作用在真实告警历史上。</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <form method="get" action="/ui/history">
+              <div class="filters">
+                <label>
+                  开始日期
+                  <input type="date" name="start_date" value="{{ .Filters.StartDate }}">
+                </label>
+                <label>
+                  结束日期
+                  <input type="date" name="end_date" value="{{ .Filters.EndDate }}">
+                </label>
+                <label>
+                  状态
+                  <select name="status">
+                    {{ range .Filters.StatusOptions }}
+                    <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
+                    {{ end }}
+                  </select>
+                </label>
+                <label>
+                  级别
+                  <select name="level">
+                    {{ range .Filters.LevelOptions }}
+                    <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
+                    {{ end }}
+                  </select>
+                </label>
+                <label>
+                  告警名或测试标题
+                  <input type="text" name="alert_name" value="{{ .Filters.AlertName }}">
+                </label>
+                <label>
+                  应用
+                  <input type="text" name="app" value="{{ .Filters.App }}">
+                </label>
+                <label>
+                  接收器
+                  <input type="text" name="receiver" value="{{ .Filters.Receiver }}">
+                </label>
+                <label>
+                  发送结果
+                  <select name="result">
+                    {{ range .Filters.ResultOptions }}
+                    <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
+                    {{ end }}
+                  </select>
+                </label>
+              </div>
+              <div class="actions">
+                <a href="/ui/history">清空筛选</a>
+                <button class="primary" type="submit">应用筛选</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>真实告警历史</h2>
+              <p>时间统一按北京时间展示，列表按页加载，适合连续值守和回看历史。</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            {{ if .Records }}
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>告警名</th>
+                    <th>级别</th>
+                    <th>状态</th>
+                    <th>应用</th>
+                    <th>实例</th>
+                    <th>摘要</th>
+                    <th>发送渠道</th>
+                    <th>发送结果</th>
+                    <th>详情</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{ range .Records }}
+                  <tr>
+                    <td>{{ .Time }}</td>
+                    <td>{{ .AlertName }}</td>
+                    <td><span class="tag {{ if eq .Level "严重" }}level-critical{{ else if eq .Level "警告" }}level-warning{{ else }}level-info{{ end }}">{{ .Level }}</span></td>
+                    <td>{{ .Status }}</td>
+                    <td>{{ .App }}</td>
+                    <td>{{ .Instance }}</td>
+                    <td>{{ .Summary }}</td>
+                    <td>{{ .Channels }}</td>
+                    <td>{{ .Result }}</td>
+                    <td><a class="detail-link" href="{{ .DetailHref }}">查看详情</a></td>
+                  </tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            {{ else }}
+            <div class="empty">{{ .EmptyState }}</div>
+            {{ end }}
+
+            {{ if .AlertPagination.HasPagination }}
+            <div class="pager">
+              <div class="pager-info">共 {{ .AlertPagination.TotalItems }} 条，当前第 {{ .AlertPagination.Page }} / {{ .AlertPagination.TotalPages }} 页</div>
+              <div class="pager-links">
+                {{ if .AlertPagination.HasPrev }}<a href="{{ .AlertPagination.PrevHref }}">上一页</a>{{ end }}
+                {{ range .AlertPagination.Links }}
+                <a href="{{ .Href }}" class="{{ if .Active }}active{{ end }}">{{ .Label }}</a>
+                {{ end }}
+                {{ if .AlertPagination.HasNext }}<a href="{{ .AlertPagination.NextHref }}">下一页</a>{{ end }}
+              </div>
+            </div>
+            {{ end }}
+          </div>
+        </section>
+
+      </section>
+    </main>
+  </div>
+</body>
+</html>

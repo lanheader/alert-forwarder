@@ -1,0 +1,106 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-forwarder-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    server:
+      listen: ":8080"
+      log_level: "info"
+      read_timeout: "10s"
+      write_timeout: "15s"
+
+    render:
+      title: "客户监控告警通知"
+      timezone: "Asia/Shanghai"
+      level_field_candidates:
+        - "severity"
+        - "level"
+        - "priority"
+      colors:
+        critical: "red"
+        error: "red"
+        warning: "orange"
+        info: "blue"
+        resolved: "green"
+        default: "grey"
+
+    web:
+      enabled: true
+      admin_username: "admin"
+      # bcrypt("change-me")，首次登录后应立即修改。
+      admin_password_hash: "$2y$10$nJNi0668l.B9v0jCEu0AXOI5ywLwoi8faRcOPde0oEsmeKKBpd2Ra"
+      session_secret: "${WEB_SESSION_SECRET}"
+
+    storage:
+      sqlite_path: "/data/alert-forwarder.db"
+      retention_days_default: 15
+
+    inspect:
+      enabled: true
+      cluster_name: "Kubernetes 集群"
+      default_namespace: ""
+      default_window_hours: 168
+      microservice_job: "spring-boot-microservices"
+      middleware_apps:
+        - "nginx"
+        - "nacos"
+        - "redis"
+        - "apollo"
+        - "rabbitmq"
+        - "xxljob"
+        - "zookeeper"
+        - "zkui"
+        - "storm"
+        - "storm-ui"
+        - "storm-exporter"
+        - "storm-nimbus"
+        - "storm-supervisor"
+        - "nimbus"
+        - "supervisor"
+        - "vsftpd"
+        - "eureka"
+      kubernetes:
+        url: ""
+        timeout: "10s"
+        bearer_token: ""
+        insecure_skip_verify: false
+        ca_file: ""
+      prometheus:
+        url: "http://victoria-metrics:8428"
+        timeout: "10s"
+        bearer_token: ""
+        insecure_skip_verify: false
+        ca_file: ""
+      loki:
+        url: "http://loki:3100"
+        timeout: "10s"
+        bearer_token: ""
+        insecure_skip_verify: false
+        ca_file: ""
+      component_endpoints:
+        - category: "monitoring"
+          name: "Alert Forwarder"
+          url: "http://127.0.0.1:8080/healthz"
+          timeout: "3s"
+          expect_status: 200
+          contains_text: ""
+          skip_tls_verify: false
+          ca_file: ""
+        - category: "monitoring"
+          name: "VictoriaMetrics"
+          url: "http://victoria-metrics:8428/health"
+          timeout: "3s"
+          expect_status: 200
+          contains_text: ""
+          skip_tls_verify: false
+          ca_file: ""
+        - category: "monitoring"
+          name: "Alertmanager"
+          url: "http://alertmanager:9093/-/healthy"
+          timeout: "3s"
+          expect_status: 200
+          contains_text: ""
+          skip_tls_verify: false
+          ca_file: ""

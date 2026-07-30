@@ -1,0 +1,6 @@
+.git
+.gitignore
+frontend/node_modules
+tmp
+coverage
+*.log

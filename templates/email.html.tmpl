@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}}</title>
+</head>
+<body style="margin:0;padding:24px;background:#f3f0e8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#1f2a37;">
+  <div style="max-width:780px;margin:0 auto;background:#fffdfa;border:1px solid rgba(69,56,38,0.12);border-radius:18px;overflow:hidden;box-shadow:0 16px 40px rgba(53,42,27,0.08);">
+    <div style="padding:24px 28px 22px;border-top:6px solid {{.Color}};background:linear-gradient(180deg,#fffdfa 0%,#faf6ef 100%);">
+      <div style="display:inline-block;padding:6px 12px;border-radius:999px;background:{{.Color}};color:#ffffff;font-size:12px;font-weight:700;letter-spacing:0.05em;">
+        {{.Level}} / {{.Status}}
+      </div>
+      <h1 style="margin:16px 0 10px;font-size:28px;line-height:1.3;font-family:'PingFang SC','Microsoft YaHei',sans-serif;">{{.Title}}</h1>
+      <p style="margin:0;font-size:17px;line-height:1.75;color:#3d4758;">{{.Summary}}</p>
+    </div>
+
+    <div style="padding:26px 28px 30px;">
+      {{if .HasCustomBody}}
+      <div style="padding:18px;border-radius:14px;background:#fff;border:1px solid rgba(69,56,38,0.08);font-size:15px;line-height:1.85;color:#344054;white-space:pre-wrap;">{{.CustomBody}}</div>
+      {{else}}
+      <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
+        <div style="padding:16px 18px;border:1px solid rgba(69,56,38,0.1);border-radius:14px;background:#fff;">
+          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">{{index .FieldLabels "level"}}</div>
+          <div style="margin-top:8px;font-size:18px;font-weight:700;color:#1f2a37;">{{.Level}}</div>
+        </div>
+        <div style="padding:16px 18px;border:1px solid rgba(69,56,38,0.1);border-radius:14px;background:#fff;">
+          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">{{index .FieldLabels "status"}}</div>
+          <div style="margin-top:8px;font-size:18px;font-weight:700;color:#1f2a37;">{{.Status}}</div>
+        </div>
+        <div style="padding:16px 18px;border:1px solid rgba(69,56,38,0.1);border-radius:14px;background:#fff;">
+          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">{{index .FieldLabels "alert_count"}}</div>
+          <div style="margin-top:8px;font-size:18px;font-weight:700;color:#1f2a37;">{{.AlertCount}} 个</div>
+        </div>
+        {{if .HasContextSummary}}
+        <div style="padding:16px 18px;border:1px solid rgba(69,56,38,0.1);border-radius:14px;background:#fff;">
+          <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">{{index .FieldLabels "context_fields"}}</div>
+          <div style="margin-top:8px;font-size:15px;line-height:1.75;color:#344054;">{{.ContextSummary}}</div>
+        </div>
+        {{end}}
+      </div>
+
+      {{if .HasInstanceSummary}}
+      <div style="margin-top:20px;padding:16px 18px;border-radius:14px;background:#f7fbfa;border:1px solid rgba(11,107,97,0.12);">
+        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">实例概况</div>
+        <div style="margin-top:8px;font-size:15px;line-height:1.75;color:#1f2a37;">{{.InstanceSummary}}</div>
+      </div>
+      {{end}}
+
+      {{if .HasDescription}}
+      <div style="margin-top:20px;padding:16px 18px;border-radius:14px;background:#faf7f1;border:1px solid rgba(69,56,38,0.08);">
+        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#667085;">{{index .FieldLabels "description"}}</div>
+        <div style="margin-top:8px;font-size:15px;line-height:1.8;color:#344054;">{{.Description}}</div>
+      </div>
+      {{end}}
+
+      {{if .HasCustomBody}}
+      <div style="margin-top:20px;padding:18px;border-radius:14px;background:#fff;border:1px solid rgba(69,56,38,0.08);font-size:15px;line-height:1.85;color:#344054;white-space:pre-wrap;">{{.CustomBody}}</div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .HasStartsAt}}
+      <div style="margin-top:20px;font-size:14px;line-height:1.8;color:#475467;">
+        <strong style="color:#1f2a37;">首次触发时间：</strong>{{.StartsAt}}
+        {{if .HasEndsAt}}<br><strong style="color:#1f2a37;">最近恢复时间：</strong>{{.EndsAt}}{{end}}
+      </div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .HasAlertDetails}}
+      <div style="margin-top:24px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">{{index .FieldLabels "alert_details"}}</h2>
+      </div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .FiringAlerts}}
+      <div style="margin-top:24px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">告警中实例（{{len .FiringAlerts}}）</h2>
+        {{range .FiringAlerts}}
+        <div style="margin-top:12px;padding:16px;border:1px solid rgba(174,45,38,0.12);border-radius:14px;background:#fff;">
+          <div style="font-size:16px;font-weight:700;color:#1f2a37;">{{if .HasInstance}}{{.Instance}}{{else}}{{.Summary}}{{end}}{{if .HasPod}}（{{index $.FieldLabels "pod"}} {{.Pod}}）{{end}}</div>
+          <div style="margin-top:8px;font-size:14px;line-height:1.8;color:#475467;">
+            {{if and .HasInstance .Summary}}<div><strong style="color:#1f2a37;">摘要：</strong>{{.Summary}}</div>{{end}}
+            {{if .HasStartsAt}}<div><strong style="color:#1f2a37;">开始时间：</strong>{{.StartsAt}}</div>{{end}}
+            {{if .HasDescription}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "description"}}：</strong>{{.Description}}</div>{{end}}
+            {{if .HasLabelSummary}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "labels"}}：</strong>{{.LabelSummary}}</div>{{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .ResolvedAlerts}}
+      <div style="margin-top:24px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">已恢复实例（{{len .ResolvedAlerts}}）</h2>
+        {{range .ResolvedAlerts}}
+        <div style="margin-top:12px;padding:16px;border:1px solid rgba(29,111,66,0.12);border-radius:14px;background:#fff;">
+          <div style="font-size:16px;font-weight:700;color:#1f2a37;">{{if .HasInstance}}{{.Instance}}{{else}}{{.Summary}}{{end}}{{if .HasPod}}（{{index $.FieldLabels "pod"}} {{.Pod}}）{{end}}</div>
+          <div style="margin-top:8px;font-size:14px;line-height:1.8;color:#475467;">
+            {{if and .HasInstance .Summary}}<div><strong style="color:#1f2a37;">摘要：</strong>{{.Summary}}</div>{{end}}
+            {{if .HasStartsAt}}<div><strong style="color:#1f2a37;">开始时间：</strong>{{.StartsAt}}</div>{{end}}
+            {{if .HasEndsAt}}<div><strong style="color:#1f2a37;">恢复时间：</strong>{{.EndsAt}}</div>{{end}}
+            {{if .HasDescription}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "description"}}：</strong>{{.Description}}</div>{{end}}
+            {{if .HasLabelSummary}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "labels"}}：</strong>{{.LabelSummary}}</div>{{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .OtherAlerts}}
+      <div style="margin-top:24px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">其他状态实例（{{len .OtherAlerts}}）</h2>
+        {{range .OtherAlerts}}
+        <div style="margin-top:12px;padding:16px;border:1px solid rgba(69,56,38,0.12);border-radius:14px;background:#fff;">
+          <div style="font-size:16px;font-weight:700;color:#1f2a37;">{{if .HasInstance}}{{.Instance}}{{else}}{{.Summary}}{{end}}{{if .HasPod}}（{{index $.FieldLabels "pod"}} {{.Pod}}）{{end}}</div>
+          <div style="margin-top:8px;font-size:14px;line-height:1.8;color:#475467;">
+            <div><strong style="color:#1f2a37;">状态：</strong>{{.Status}}</div>
+            {{if and .HasInstance .Summary}}<div><strong style="color:#1f2a37;">摘要：</strong>{{.Summary}}</div>{{end}}
+            {{if .HasStartsAt}}<div><strong style="color:#1f2a37;">开始时间：</strong>{{.StartsAt}}</div>{{end}}
+            {{if .HasEndsAt}}<div><strong style="color:#1f2a37;">恢复时间：</strong>{{.EndsAt}}</div>{{end}}
+            {{if .HasDescription}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "description"}}：</strong>{{.Description}}</div>{{end}}
+            {{if .HasLabelSummary}}<div><strong style="color:#1f2a37;">{{index $.FieldLabels "labels"}}：</strong>{{.LabelSummary}}</div>{{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+
+      {{if and (not .HasCustomBody) .HasCommonLabels}}
+      <div style="margin-top:24px;">
+        <h2 style="margin:0 0 12px;font-size:18px;">{{index .FieldLabels "common_labels"}}</h2>
+        <div style="padding:16px;border:1px solid rgba(69,56,38,0.08);border-radius:14px;background:#fff;">
+          {{range .CommonLabels}}
+          <div style="font-size:14px;line-height:1.9;color:#475467;"><strong style="color:#1f2a37;">{{.DisplayKey}}：</strong>{{.Value}}</div>
+          {{end}}
+        </div>
+      </div>
+      {{end}}
+
+      {{end}}
+
+      {{if .HasGeneratorURL}}
+      <div style="margin-top:26px;">
+        {{if .HasAlertButton}}
+        <a href="{{.GeneratorURL}}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#0b6b61;color:#ffffff;text-decoration:none;font-weight:700;">
+          查看告警详情
+        </a>
+        {{end}}
+      </div>
+      <p style="margin:12px 0 0;font-size:12px;line-height:1.7;color:#667085;word-break:break-all;">{{index .FieldLabels "generator_url"}}：{{.GeneratorURL}}</p>
+      {{end}}
+    </div>
+  </div>
+</body>
+</html>

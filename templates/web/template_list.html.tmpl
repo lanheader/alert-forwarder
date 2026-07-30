@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <link rel="stylesheet" href="/ui/assets/element-plus.css">
+  <script src="/ui/assets/vue.global.prod.js"></script>
+  <script src="/ui/assets/element-plus.full.min.js"></script>
+  <script src="/ui/assets/element-plus-locale-zh-cn.min.js"></script>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --sidebar: #1f2937;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #d9e2ec;
+      --line-strong: #c4d0dd;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --success: #0f766e;
+      --danger: #b42318;
+      --warning: #b45309;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); }
+    .app { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+    .sidebar { background: linear-gradient(180deg, #1f2937 0%, #111827 100%); color: #f9fafb; padding: 22px 16px 24px; display: flex; flex-direction: column; gap: 18px; }
+    .brand { padding: 8px 10px 18px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+    .brand small { display: block; color: rgba(255,255,255,0.6); letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; margin-bottom: 10px; }
+    .brand strong { display: block; font-size: 21px; line-height: 1.25; }
+    .side-nav {
+      --el-menu-bg-color: transparent;
+      --el-menu-text-color: rgba(255,255,255,0.78);
+      --el-menu-hover-bg-color: rgba(255,255,255,0.08);
+      --el-menu-active-color: #ffffff;
+      border-right: none;
+      background: transparent;
+    }
+    .side-nav .el-menu-item {
+      border-radius: 14px;
+      margin-bottom: 8px;
+    }
+    .main { min-width: 0; display: flex; flex-direction: column; }
+    .topbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.2fr) minmax(220px, 1fr); align-items: center; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,0.9); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5; }
+    .topbar-left strong { display: block; font-size: 16px; }
+    .topbar-left span, .topbar-center p, .user-meta { color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .topbar-center { text-align: center; }
+    .topbar-center h1 { margin: 0; font-size: 20px; }
+    .topbar-center p { margin: 6px 0 0; }
+    .topbar-right { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+    .user-box { text-align: right; }
+    .logout button { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; font-weight: 600; text-decoration: none; }
+    .content { padding: 22px 24px 32px; display: grid; gap: 18px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
+    .panel-head h2 { margin: 0; font-size: 18px; }
+    .panel-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .panel-body { padding: 18px 20px 20px; }
+    .toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .search { min-width: 280px; flex: 1; }
+    .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .empty { padding: 22px; border: 1px dashed var(--line-strong); border-radius: 14px; color: var(--muted); background: #fff; line-height: 1.75; }
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; }
+      .topbar { grid-template-columns: 1fr; }
+      .topbar-center, .user-box { text-align: left; }
+      .topbar-right { justify-content: space-between; }
+      .content { padding: 16px 14px 28px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="template-list-app">
+  <el-config-provider :locale="locale" size="small">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <small>Alert Forwarder</small>
+        <strong>后台管理</strong>
+      </div>
+      <el-menu class="side-nav" mode="vertical" default-active="/ui/template" background-color="transparent">
+        {{ range .Navigation }}
+        <el-menu-item index="{{ .Href }}" @click="go('{{ .Href }}')">{{ .Label }}</el-menu-item>
+        {{ end }}
+      </el-menu>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <strong>运行时配置</strong>
+          <span>Namespace Runtime Profiles</span>
+        </div>
+        <div class="topbar-center">
+          <h1>{{ .Heading }}</h1>
+          <p>{{ .Description }}</p>
+        </div>
+        <div class="topbar-right">
+          <div class="user-box">
+            <strong>{{ .Username }}</strong>
+            <div class="user-meta">当前登录用户</div>
+          </div>
+          <form class="logout" method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+            <button type="submit">退出登录</button>
+          </form>
+        </div>
+      </header>
+
+      <section class="content" id="template-list-app">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>配置列表</h2>
+              <p>默认运行时配置用于兜底；命名空间运行时配置按命名空间匹配，可单独启停、单独覆盖模板和飞书 webhook。</p>
+            </div>
+            <div class="row-actions">
+              <a class="button" :href="defaultHref">编辑默认配置</a>
+              <a class="button primary" :href="newProfileHref">新增运行时配置</a>
+            </div>
+          </div>
+          <div class="panel-body">
+            {{ if .HasNotice }}
+            <el-alert title="{{ .Notice.Message }}" type="{{ if .Notice.IsError }}error{{ else }}success{{ end }}" :closable="false" style="margin-bottom:16px;" />
+            {{ end }}
+
+            <div class="toolbar">
+              <el-input v-model="search" class="search" clearable placeholder="搜索名称、命名空间或标题前缀" />
+            </div>
+
+            <el-table v-if="filteredRows.length" :data="filteredRows" stripe border style="width:100%">
+              <el-table-column label="类型" min-width="120">
+                <template #default="{ row }">[[ row.IsDefault ? '默认配置' : '命名空间配置' ]]</template>
+              </el-table-column>
+              <el-table-column prop="name" label="名称" min-width="160" />
+              <el-table-column prop="namespace" label="命名空间" min-width="160" />
+              <el-table-column label="启用状态" width="120">
+                <template #default="{ row }">
+                  <el-tag :type="row.Enabled ? 'success' : 'danger'">[[ row.Enabled ? '启用' : '关闭' ]]</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="titlePrefix" label="标题前缀" min-width="120">
+                <template #default="{ row }">[[ row.TitlePrefix || '-' ]]</template>
+              </el-table-column>
+              <el-table-column prop="deliverySummary" label="投递策略" min-width="220" />
+              <el-table-column label="操作" width="220" fixed="right">
+                <template #default="{ row }">
+                  <div class="row-actions">
+                    <el-button link type="primary" :href="row.DetailHref">查看 / 编辑</el-button>
+                    <el-button v-if="row.DeleteFormVisible" link type="danger" @click="removeProfile(row.Index)">删除</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+            <div class="empty" v-else>当前没有匹配的运行时配置，请调整搜索条件或新增配置。</div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <form ref="deleteForm" method="post" action="/ui/template/profile/delete" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+    <input type="hidden" name="profile_index" :value="deleteIndex">
+  </form>
+
+  </div>
+  </el-config-provider>
+  </div>
+  <script id="template-list-state" type="application/json">{{ .InitialState }}</script>
+  <script>
+    (() => {
+      const state = JSON.parse(document.getElementById('template-list-state').textContent || '{}');
+      const { createApp } = Vue;
+      createApp({
+        delimiters: ['[[', ']]'],
+        data() {
+          return {
+            locale: ElementPlusLocaleZhCn,
+            search: '',
+            rows: state.rows || [],
+            defaultHref: state.defaultHref || '/ui/template/default',
+            newProfileHref: state.newProfileHref || '/ui/template/new',
+          };
+        },
+        computed: {
+          filteredRows() {
+            const keyword = this.search.trim().toLowerCase();
+            if (!keyword) return this.rows;
+            return this.rows.filter((row) => {
+              return [row.Name, row.Namespace, row.TitlePrefix, row.DeliverySummary]
+                .join(' ')
+                .toLowerCase()
+                .includes(keyword);
+            });
+          },
+        },
+        methods: {
+          go(href) {
+            window.location.href = href;
+          },
+          removeProfile(index) {
+            if (!window.confirm('确定删除这条运行时配置吗？')) return;
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = '/ui/template/profile/delete';
+            form.style.display = 'none';
+            const csrf = document.createElement('input');
+            csrf.type = 'hidden';
+            csrf.name = 'csrf_token';
+            csrf.value = '{{ .CSRFToken }}';
+            form.appendChild(csrf);
+            const profile = document.createElement('input');
+            profile.type = 'hidden';
+            profile.name = 'profile_index';
+            profile.value = String(index);
+            form.appendChild(profile);
+            document.body.appendChild(form);
+            form.submit();
+          }
+        }
+      }).use(ElementPlus, { size: 'small', locale: ElementPlusLocaleZhCn }).mount('#template-list-app');
+    })();
+  </script>
+</body>
+</html>

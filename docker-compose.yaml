@@ -1,0 +1,13 @@
+services:
+  alert-forwarder:
+    build:
+      context: .
+    image: alert-forwarder:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config/config.example.yaml:/app/config.yaml:ro
+      - ./data:/data
+    environment:
+      WEB_SESSION_SECRET: "${WEB_SESSION_SECRET:-replace-me-in-compose}"
+    restart: unless-stopped

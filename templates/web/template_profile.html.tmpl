@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <script src="/ui/assets/vue.global.prod.js"></script>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --sidebar: #1f2937;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #d9e2ec;
+      --line-strong: #c4d0dd;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --success-bg: rgba(15,118,110,0.12);
+      --success-text: #0f766e;
+      --error-bg: rgba(180,35,24,0.12);
+      --error-text: #b42318;
+      --shadow: 0 10px 28px rgba(15,23,42,0.08);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); }
+    .app { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+    .sidebar { background: linear-gradient(180deg, #1f2937 0%, #111827 100%); color: #f9fafb; padding: 22px 16px 24px; display: flex; flex-direction: column; gap: 18px; }
+    .brand { padding: 8px 10px 18px; border-bottom: 1px solid rgba(255,255,255,0.12); }
+    .brand small { display: block; color: rgba(255,255,255,0.6); letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; margin-bottom: 10px; }
+    .brand strong { display: block; font-size: 21px; line-height: 1.25; }
+    .side-nav { display: grid; gap: 8px; }
+    .side-nav a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; color: rgba(255,255,255,0.78); text-decoration: none; }
+    .side-nav a::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: rgba(255,255,255,0.25); }
+    .side-nav a.active { background: rgba(255,255,255,0.1); color: #fff; font-weight: 700; }
+    .side-nav a.active::before { background: #60a5fa; }
+    .main { min-width: 0; display: flex; flex-direction: column; }
+    .topbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.2fr) minmax(220px, 1fr); align-items: center; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,0.9); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 5; }
+    .topbar-left strong { display: block; font-size: 16px; }
+    .topbar-left span, .topbar-center p, .user-meta { color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .topbar-center { text-align: center; }
+    .topbar-center h1 { margin: 0; font-size: 20px; }
+    .topbar-center p { margin: 6px 0 0; }
+    .topbar-right { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+    .user-box { text-align: right; }
+    .logout button, .button { padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; font-weight: 600; text-decoration: none; }
+    .button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+    .content { padding: 22px 24px 32px; display: grid; gap: 18px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
+    .panel-head h2 { margin: 0; font-size: 18px; }
+    .panel-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .panel-body { padding: 18px 20px 20px; }
+    form { display: grid; gap: 18px; }
+    .group { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-soft); }
+    .group h3 { margin: 0 0 8px; font-size: 16px; }
+    .group p { margin: 0 0 14px; color: var(--muted); line-height: 1.7; font-size: 13px; }
+    .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    label { display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
+    input[type="text"], textarea, select { width: 100%; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; }
+    textarea { min-height: 132px; resize: vertical; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+    .checkbox-row { display: flex; align-items: center; gap: 10px; padding: 10px 0 0; font-size: 14px; color: var(--ink); }
+    .notice { padding: 14px 16px; border-radius: 14px; line-height: 1.6; font-size: 14px; }
+    .notice.success { background: var(--success-bg); color: var(--success-text); }
+    .notice.error { background: var(--error-bg); color: var(--error-text); }
+    .helper { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
+    .helper strong { display: block; margin-bottom: 10px; font-size: 13px; color: var(--ink); }
+    .helper ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.75; }
+    .helper li + li { margin-top: 6px; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+    .hint { padding: 14px 16px; border-radius: 14px; background: rgba(37,99,235,0.08); color: var(--ink); line-height: 1.7; }
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; }
+      .topbar { grid-template-columns: 1fr; }
+      .topbar-center, .user-box { text-align: left; }
+      .topbar-right { justify-content: space-between; }
+      .content { padding: 16px 14px 28px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <small>Alert Forwarder</small>
+        <strong>后台管理</strong>
+      </div>
+      <nav class="side-nav">
+        {{ range .Navigation }}
+        <a href="{{ .Href }}" class="{{ if .Active }}active{{ end }}">{{ .Label }}</a>
+        {{ end }}
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <strong>{{ if .IsNew }}新增运行时配置{{ else }}运行时配置详情{{ end }}</strong>
+          <span>Namespace Runtime Profile Detail</span>
+        </div>
+        <div class="topbar-center">
+          <h1>{{ .Heading }}</h1>
+          <p>{{ .Description }}</p>
+        </div>
+        <div class="topbar-right">
+          <div class="user-box">
+            <strong>{{ .Username }}</strong>
+            <div class="user-meta">当前登录用户</div>
+          </div>
+          <form class="logout" method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+            <button type="submit">退出登录</button>
+          </form>
+        </div>
+      </header>
+
+      <section class="content" id="template-profile-app">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>命名空间规则详情</h2>
+              <p>为单个命名空间配置独立模板、启用开关和飞书 webhook 覆盖；未匹配时仍会回退到默认运行时配置。</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            {{ if .HasNotice }}
+            <div class="notice {{ if .Notice.IsError }}error{{ else }}success{{ end }}">{{ .Notice.Message }}</div>
+            {{ end }}
+
+            <div class="hint" v-if="isNew">
+              当前正在新增一条运行时配置。保存后会出现在运行时配置列表页中。
+            </div>
+
+            <form :action="saveAction" method="post">
+              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+              <input type="hidden" name="profile_index" :value="profileIndex">
+
+              <div class="group">
+                <h3>基础信息</h3>
+                <div class="grid">
+                  <label>
+                    配置名称
+                    <input v-model="form.name" type="text" name="name">
+                  </label>
+                  <label>
+                    命名空间
+                    <select v-model="form.namespace" name="namespace">
+                      <option v-for="item in namespaceOptions" :key="item" :value="item">[[ item || '请选择命名空间' ]]</option>
+                    </select>
+                  </label>
+                  <label>
+                    标题前缀
+                    <input v-model="form.template_title_prefix" type="text" name="template_title_prefix">
+                  </label>
+                </div>
+                <label class="checkbox-row"><input v-model="form.enabled" type="checkbox" name="enabled"> 启用这条运行时配置</label>
+              </div>
+
+              <div class="group">
+                <h3>模板</h3>
+                <p>标题和正文继续使用 Jinja2 风格语法。</p>
+                <label>
+                  标题模板
+                  <textarea v-model="form.message_title_template" name="message_title_template"></textarea>
+                </label>
+                <label>
+                  正文模板
+                  <textarea v-model="form.message_body_template" name="message_body_template"></textarea>
+                </label>
+                <div class="helper">
+                  <strong>变量示例说明</strong>
+                  <ul>
+                    {{ range .VariableExamples }}
+                    <li>{{ . }}</li>
+                    {{ end }}
+                  </ul>
+                </div>
+              </div>
+
+              <div class="group">
+                <h3>飞书覆盖</h3>
+                <p>只对飞书类型的接收器生效；留空则回退到默认接收器配置。</p>
+                <div class="grid">
+                  <label>
+                    飞书 Webhook 覆盖
+                    <input v-model="form.feishu_webhook" type="text" name="feishu_webhook">
+                  </label>
+                  <label>
+                    飞书 Secret 覆盖
+                    <input v-model="form.feishu_secret" type="text" name="feishu_secret">
+                  </label>
+                </div>
+              </div>
+
+              <div class="group">
+                <h3>颜色覆盖</h3>
+                <div class="grid">
+                  <label v-for="field in colorOverrides" :key="field.name">
+                    [[ field.label ]]
+                    <input :name="field.name" v-model="field.value" type="text">
+                  </label>
+                </div>
+              </div>
+
+              <div class="actions">
+                <button v-if="!isNew" class="button" type="button" @click="deleteProfile">删除配置</button>
+                <a class="button" href="/ui/template">返回列表</a>
+                <button class="button primary" type="submit">保存并立即生效</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script id="template-profile-state" type="application/json">{{ .InitialState }}</script>
+  <script>
+    (() => {
+      const state = JSON.parse(document.getElementById('template-profile-state').textContent || '{}');
+      const { createApp } = Vue;
+      createApp({
+        delimiters: ['[[', ']]'],
+        data() {
+          const profile = state.profile || {};
+          return {
+            isNew: !!state.isNew,
+            profileIndex: Number({{ .Index }}),
+            saveAction: '{{ .SaveAction }}',
+            deleteAction: '{{ .DeleteAction }}',
+            namespaceOptions: ['', ...(state.namespaceOptions || [])],
+            form: {
+              name: profile.name || '',
+              namespace: Array.isArray(profile.namespaces) && profile.namespaces.length ? profile.namespaces[0] : '',
+              enabled: !!profile.enabled,
+              template_title_prefix: profile.template_title_prefix || '',
+              message_title_template: profile.message_title_template || '',
+              message_body_template: profile.message_body_template || '',
+              feishu_webhook: profile.feishu_webhook || '',
+              feishu_secret: profile.feishu_secret || '',
+            },
+            colorOverrides: [
+              { name: 'color_overrides.critical', label: '严重（critical）', value: (profile.color_overrides || {}).critical || '' },
+              { name: 'color_overrides.warning', label: '警告（warning）', value: (profile.color_overrides || {}).warning || '' },
+              { name: 'color_overrides.info', label: '提示（info）', value: (profile.color_overrides || {}).info || '' },
+              { name: 'color_overrides.resolved', label: '恢复（resolved）', value: (profile.color_overrides || {}).resolved || '' },
+              { name: 'color_overrides.default', label: '默认（default）', value: (profile.color_overrides || {}).default || '' },
+            ],
+          };
+        },
+        methods: {
+          deleteProfile() {
+            if (this.isNew) return;
+            if (!window.confirm('确定删除这条运行时配置吗？')) return;
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = this.deleteAction;
+            form.style.display = 'none';
+            const csrf = document.createElement('input');
+            csrf.type = 'hidden';
+            csrf.name = 'csrf_token';
+            csrf.value = '{{ .CSRFToken }}';
+            form.appendChild(csrf);
+            const idx = document.createElement('input');
+            idx.type = 'hidden';
+            idx.name = 'profile_index';
+            idx.value = String(this.profileIndex);
+            form.appendChild(idx);
+            document.body.appendChild(form);
+            form.submit();
+          }
+        }
+      }).mount('#template-profile-app');
+    })();
+  </script>
+</body>
+</html>

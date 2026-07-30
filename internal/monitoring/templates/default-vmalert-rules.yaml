@@ -1,0 +1,548 @@
+# 说明
+# 1. 本清单按“节点 / K8S / 中间件 / 微服务”分组，避免后续微服务 JVM 规则误匹配中间件。
+# 2. 2026-07-29 在当前环境实测：
+#    - 存在的 job：alertmanager、kube-state-metrics、node-exporter、rabbitmq-pro、rabbitmq-uat、redis-pro、redis-uat、victoria-metrics、vmagent、vmalert
+#    - 当前未采到：spring-boot-microservices、zookeeper、nginx、nacos、apollo、xxljob
+#    - Redis 当前存在：redis_memory_used_bytes、redis_memory_max_bytes、redis_net_input_bytes_total、redis_net_output_bytes_total
+#    - Redis 当前未采到：redis_connected_clients、redis_config_maxclients
+# 3. 中间件存活统一使用 MiddlewareInstanceDown 处理，通过 middleware_type 动态标识中间件类型。
+# 4. 这份规则不会因为“未接入采集的云产品”直接触发，只对实际存在的采集目标生效。
+# 5. 后续微服务规则务必单独放到 microservice_alerts_* 组，并固定使用 job="spring-boot-microservices"。
+
+groups:
+  - name: node_alerts_custom
+    interval: 30s
+    rules:
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 不可达
+          description: 节点 node-exporter 已连续 5 分钟不可达，请检查节点状态、网络和 exporter 进程。
+
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 10m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 严重不可达
+          description: 节点 node-exporter 已连续 10 分钟不可达，请立即检查节点宕机、网络故障或 exporter 异常。
+
+      - alert: NodeRebooted
+        expr: (time() - node_boot_time_seconds) < 300
+        for: 1m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 发生重启
+          description: 节点运行时长小于 300 秒，并持续 1 分钟，请检查是否发生异常重启。
+
+      - alert: NodeFileFDUsageHigh
+        expr: (node_filefd_allocated / node_filefd_maximum) * 100 >= 85
+        for: 5m
+        labels:
+          severity: warning
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 文件句柄使用率过高
+          description: 节点文件句柄使用率已连续 5 分钟超过 85%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeFileFDUsageHigh
+        expr: (node_filefd_allocated / node_filefd_maximum) * 100 >= 95
+        for: 5m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 文件句柄使用率严重过高
+          description: 节点文件句柄使用率已连续 5 分钟超过 95%，请立即检查连接数、进程泄漏或系统限制。
+
+      - alert: NodeDiskUsageHigh
+        expr: |
+          (
+            (
+              1 - (
+                node_filesystem_avail_bytes{
+                  fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+                  mountpoint!~"/var/lib/kubelet/pods/.+"
+                }
+                /
+                node_filesystem_size_bytes{
+                  fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+                  mountpoint!~"/var/lib/kubelet/pods/.+"
+                }
+              )
+            ) * 100 >= 85
+          )
+          and on(instance, device, mountpoint)
+          (
+            node_filesystem_readonly{
+              fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+              mountpoint!~"/var/lib/kubelet/pods/.+"
+            } == 0
+          )
+        for: 5m
+        labels:
+          severity: warning
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 磁盘 {{ $labels.mountpoint }} 使用率过高
+          description: 节点磁盘使用率已连续 5 分钟超过 85%，已排除只读和临时文件系统，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeDiskUsageHigh
+        expr: |
+          (
+            (
+              1 - (
+                node_filesystem_avail_bytes{
+                  fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+                  mountpoint!~"/var/lib/kubelet/pods/.+"
+                }
+                /
+                node_filesystem_size_bytes{
+                  fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+                  mountpoint!~"/var/lib/kubelet/pods/.+"
+                }
+              )
+            ) * 100 >= 95
+          )
+          and on(instance, device, mountpoint)
+          (
+            node_filesystem_readonly{
+              fstype!~"tmpfs|devtmpfs|overlay|squashfs|nsfs|ramfs|rootfs",
+              mountpoint!~"/var/lib/kubelet/pods/.+"
+            } == 0
+          )
+        for: 5m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 磁盘 {{ $labels.mountpoint }} 使用率严重过高
+          description: 节点磁盘使用率已连续 5 分钟超过 95%，请立即处理磁盘空间不足问题，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeCPUUsageHigh
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) >= 90
+        for: 5m
+        labels:
+          severity: warning
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} CPU 使用率过高
+          description: 节点 CPU 使用率已连续 5 分钟超过 90%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeCPUUsageHigh
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) >= 95
+        for: 5m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} CPU 使用率严重过高
+          description: 节点 CPU 使用率已连续 5 分钟超过 95%，请立即检查高负载进程或异常任务，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeMemoryUsageHigh
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 >= 90
+        for: 5m
+        labels:
+          severity: warning
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 内存使用率过高
+          description: 节点内存使用率已连续 5 分钟超过 90%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeMemoryUsageHigh
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 >= 95
+        for: 5m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.instance }} 内存使用率严重过高
+          description: 节点内存使用率已连续 5 分钟超过 95%，请立即检查内存泄漏、缓存占用或 OOM 风险，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          dimension: node
+        annotations:
+          summary: 节点 {{ $labels.node }} 非 Ready
+          description: 节点状态连续 5 分钟不是 Ready，请检查 kubelet、网络、调度状态及节点事件。
+
+  - name: kubernetes_storage_alerts_custom
+    interval: 30s
+    rules:
+      - alert: PVCUsageHigh
+        expr: |
+          (
+            1 - (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)
+          ) * 100 >= 90
+          and on(namespace, persistentvolumeclaim)
+          kubelet_volume_stats_capacity_bytes > 0
+        for: 5m
+        labels:
+          severity: warning
+          dimension: kubernetes
+        annotations:
+          summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} 使用率过高
+          description: PVC 容量使用率已连续 5 分钟超过 90%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: PVCUsageHigh
+        expr: |
+          (
+            1 - (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)
+          ) * 100 >= 95
+          and on(namespace, persistentvolumeclaim)
+          kubelet_volume_stats_capacity_bytes > 0
+        for: 5m
+        labels:
+          severity: critical
+          dimension: kubernetes
+        annotations:
+          summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} 使用率严重过高
+          description: PVC 容量使用率已连续 5 分钟超过 95%，请尽快扩容或清理数据，当前值为 {{ $value | printf "%.1f" }}%。
+
+  - name: middleware_availability_alerts_custom
+    interval: 30s
+    rules:
+      - alert: MiddlewareInstanceDown
+        expr: |
+          (
+            alert_forwarder_component_probe_success{
+              category="middleware",
+              workload_type="middleware"
+            } == 0
+          )
+          or
+          (
+            up{
+              job="middleware-prometheus-endpoints",
+              workload_type="middleware"
+            } == 0
+          )
+          or
+          label_replace(
+            (
+              kube_deployment_spec_replicas{
+                deployment=~"storm-exporter|storm-supervisor"
+              } > 0
+            )
+            and on(namespace, deployment)
+            (
+              kube_deployment_status_replicas_available == 0
+            ),
+            "middleware_type", "$1", "deployment", "(.*)"
+          )
+          or
+          label_replace(
+            (
+              kube_statefulset_replicas{
+                statefulset=~"zookeeper|storm-nimbus|nimbus"
+              } > 0
+            )
+            and on(namespace, statefulset)
+            (
+              kube_statefulset_status_replicas_ready == 0
+            ),
+            "middleware_type", "$1", "statefulset", "(.*)"
+          )
+        for: 2m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: 中间件 {{ $labels.middleware_type }} 不可用
+          description: 中间件 {{ $labels.middleware_type }} 已连续 2 分钟不可达。这条规则只对实际存在的采集目标生效，不会因为未接入采集的云产品直接误报。
+
+      - alert: MiddlewareInstanceDown
+        expr: |
+          (
+            alert_forwarder_component_probe_success{
+              category="middleware",
+              workload_type="middleware"
+            } == 0
+          )
+          or
+          (
+            up{
+              job="middleware-prometheus-endpoints",
+              workload_type="middleware"
+            } == 0
+          )
+          or
+          label_replace(
+            (
+              kube_deployment_spec_replicas{
+                deployment=~"storm-exporter|storm-supervisor"
+              } > 0
+            )
+            and on(namespace, deployment)
+            (
+              kube_deployment_status_replicas_available == 0
+            ),
+            "middleware_type", "$1", "deployment", "(.*)"
+          )
+          or
+          label_replace(
+            (
+              kube_statefulset_replicas{
+                statefulset=~"zookeeper|storm-nimbus|nimbus"
+              } > 0
+            )
+            and on(namespace, statefulset)
+            (
+              kube_statefulset_status_replicas_ready == 0
+            ),
+            "middleware_type", "$1", "statefulset", "(.*)"
+          )
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: 中间件 {{ $labels.middleware_type }} 严重不可用
+          description: 中间件 {{ $labels.middleware_type }} 已连续 5 分钟不可达，请立即检查服务、网络、探针和采集链路。
+
+  - name: rabbitmq_alerts_custom
+    interval: 30s
+    rules:
+      - alert: RabbitMQClusterRunningNodesLow
+        expr: count by(environment, route_scope, rabbitmq_cluster) (rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}) < 1
+        for: 5m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 集群 {{ $labels.rabbitmq_cluster }} 运行节点数不足
+          description: RabbitMQ 集群运行节点数已连续 5 分钟小于 1，请检查集群节点可用性和采集状态。
+
+      - alert: RabbitMQClusterRunningNodesLow
+        expr: count by(environment, route_scope, rabbitmq_cluster) (rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}) < 1
+        for: 10m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 集群 {{ $labels.rabbitmq_cluster }} 运行节点数严重不足
+          description: RabbitMQ 集群运行节点数已连续 10 分钟小于 1，请立即检查整个集群是否全部异常或采集链路中断。
+
+      - alert: RabbitMQNodeMemoryUsageHigh
+        expr: |
+          (
+            (
+              rabbitmq_process_resident_memory_bytes{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+              * on(instance, job) group_left(rabbitmq_cluster, rabbitmq_node)
+              rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+            )
+            /
+            clamp_min(
+              (
+                rabbitmq_resident_memory_limit_bytes{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+                * on(instance, job) group_left(rabbitmq_cluster, rabbitmq_node)
+                rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+              ),
+              1
+            )
+          ) * 100 >= 90
+        for: 5m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 节点 {{ $labels.rabbitmq_node }} 内存使用率过高
+          description: RabbitMQ 节点内存使用率已连续 5 分钟超过 90%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: RabbitMQNodeMemoryUsageHigh
+        expr: |
+          (
+            (
+              rabbitmq_process_resident_memory_bytes{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+              * on(instance, job) group_left(rabbitmq_cluster, rabbitmq_node)
+              rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+            )
+            /
+            clamp_min(
+              (
+                rabbitmq_resident_memory_limit_bytes{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+                * on(instance, job) group_left(rabbitmq_cluster, rabbitmq_node)
+                rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+              ),
+              1
+            )
+          ) * 100 >= 95
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 节点 {{ $labels.rabbitmq_node }} 内存使用率严重过高
+          description: RabbitMQ 节点内存使用率已连续 5 分钟超过 95%，请立即检查消息堆积、连接暴涨或内存告警风险。
+
+      - alert: RabbitMQConnectionsHigh
+        expr: |
+          sum by(environment, route_scope, rabbitmq_cluster) (
+            rabbitmq_connections{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+            * on(instance, job) group_left(rabbitmq_cluster)
+            rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+          ) >= 5000
+        for: 10m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 集群 {{ $labels.rabbitmq_cluster }} 连接总数过高
+          description: RabbitMQ 集群连接总数已连续 10 分钟超过 5000，当前值为 {{ $value | printf "%.0f" }}。
+
+      - alert: RabbitMQConnectionsHigh
+        expr: |
+          sum by(environment, route_scope, rabbitmq_cluster) (
+            rabbitmq_connections{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+            * on(instance, job) group_left(rabbitmq_cluster)
+            rabbitmq_identity_info{job="middleware-prometheus-endpoints", middleware_type="rabbitmq"}
+          ) >= 20000
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: RabbitMQ 集群 {{ $labels.rabbitmq_cluster }} 连接总数严重过高
+          description: RabbitMQ 集群连接总数已连续 5 分钟超过 20000，请立即检查连接泄漏、客户端重连风暴或接入异常。
+
+  - name: redis_alerts_custom
+    interval: 30s
+    rules:
+      - alert: RedisMaxMemoryUsageHigh
+        expr: |
+          (
+            (
+              redis_memory_used_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"}
+              /
+              clamp_min(redis_memory_max_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"}, 1)
+            ) * 100 >= 90
+          )
+          and on(instance, job)
+          (redis_memory_max_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"} > 0)
+        for: 5m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} maxmemory 使用率过高
+          description: Redis maxmemory 使用率已连续 5 分钟超过 90%，当前值为 {{ $value | printf "%.1f" }}%。
+
+      - alert: RedisMaxMemoryUsageHigh
+        expr: |
+          (
+            (
+              redis_memory_used_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"}
+              /
+              clamp_min(redis_memory_max_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"}, 1)
+            ) * 100 >= 95
+          )
+          and on(instance, job)
+          (redis_memory_max_bytes{job="middleware-prometheus-endpoints", middleware_type="redis"} > 0)
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} maxmemory 使用率严重过高
+          description: Redis maxmemory 使用率已连续 5 分钟超过 95%，请立即检查内存策略、淘汰策略和热点数据。
+
+      - alert: RedisMaxClientsUsageHigh
+        expr: |
+          (
+            (
+              redis_connected_clients{job="middleware-prometheus-endpoints", middleware_type="redis"}
+              /
+              clamp_min(redis_config_maxclients{job="middleware-prometheus-endpoints", middleware_type="redis"}, 1)
+            ) * 100 >= 90
+          )
+          and on(instance, job)
+          (redis_config_maxclients{job="middleware-prometheus-endpoints", middleware_type="redis"} > 0)
+        for: 5m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} 最大连接数使用率过高
+          description: Redis 最大连接数使用率已连续 5 分钟超过 90%。注意：当前环境暂未采到 redis_connected_clients / redis_config_maxclients，这条规则需等指标接入后生效。
+
+      - alert: RedisMaxClientsUsageHigh
+        expr: |
+          (
+            (
+              redis_connected_clients{job="middleware-prometheus-endpoints", middleware_type="redis"}
+              /
+              clamp_min(redis_config_maxclients{job="middleware-prometheus-endpoints", middleware_type="redis"}, 1)
+            ) * 100 >= 95
+          )
+          and on(instance, job)
+          (redis_config_maxclients{job="middleware-prometheus-endpoints", middleware_type="redis"} > 0)
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} 最大连接数使用率严重过高
+          description: Redis 最大连接数使用率已连续 5 分钟超过 95%。注意：当前环境暂未采到 redis_connected_clients / redis_config_maxclients，这条规则需等指标接入后生效。
+
+      - alert: RedisNetworkBandwidthHigh
+        expr: |
+          (
+            (
+              rate(redis_net_input_bytes_total{job="middleware-prometheus-endpoints", middleware_type="redis"}[5m])
+              +
+              rate(redis_net_output_bytes_total{job="middleware-prometheus-endpoints", middleware_type="redis"}[5m])
+            )
+            * 8 / 1024 / 1024
+          ) >= 700
+        for: 5m
+        labels:
+          severity: warning
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} 网络带宽使用率过高
+          description: Redis 入站+出站速率已连续 5 分钟超过 700 Mbps，当前值为 {{ $value | printf "%.1f" }} Mbps。
+
+      - alert: RedisNetworkBandwidthHigh
+        expr: |
+          (
+            (
+              rate(redis_net_input_bytes_total{job="middleware-prometheus-endpoints", middleware_type="redis"}[5m])
+              +
+              rate(redis_net_output_bytes_total{job="middleware-prometheus-endpoints", middleware_type="redis"}[5m])
+            )
+            * 8 / 1024 / 1024
+          ) >= 900
+        for: 5m
+        labels:
+          severity: critical
+          dimension: middleware
+        annotations:
+          summary: Redis 实例 {{ $labels.instance }} 网络带宽使用率严重过高
+          description: Redis 入站+出站速率已连续 5 分钟超过 900 Mbps，请立即检查大 key、热点流量或异常同步。
+
+  - name: microservice_alerts_reserved
+    interval: 30s
+    rules: []
+
+# 预留说明
+# 1. 微服务 JVM / HTTP / 线程池 / GC 规则后续统一放到 microservice_alerts_reserved 组里扩展。
+# 2. 未来微服务规则表达式必须固定加筛选：
+#    job="spring-boot-microservices"
+# 3. 如果 nacos / apollo / xxljob 也通过 spring-boot-microservices 暴露指标，
+#    则微服务规则再额外加：
+#    app!~"nacos|apollo|xxljob"
+# 4. 更推荐的长期方案是在采集层给目标统一加标签：
+#    category=node|kubernetes|middleware|microservice
+#    middleware_type=rabbitmq|redis|zookeeper|nacos|apollo|nginx|xxljob
+#    service_type=microservice

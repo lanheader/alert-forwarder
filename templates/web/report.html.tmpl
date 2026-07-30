@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --sidebar: #1f2937;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --line: #d9e2ec;
+      --line-strong: #c4d0dd;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --success: #0f766e;
+      --warning: #b45309;
+      --danger: #b42318;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+    }
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+    }
+    .sidebar {
+      background: linear-gradient(180deg, #1f2937 0%, #111827 100%);
+      color: #f9fafb;
+      padding: 22px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .brand {
+      padding: 8px 10px 18px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .brand small {
+      display: block;
+      color: rgba(255,255,255,0.6);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 11px;
+      margin-bottom: 10px;
+    }
+    .brand strong {
+      display: block;
+      font-size: 21px;
+      line-height: 1.25;
+    }
+    .side-nav {
+      display: grid;
+      gap: 8px;
+    }
+    .side-nav a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      color: rgba(255,255,255,0.78);
+      text-decoration: none;
+    }
+    .side-nav a::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.25);
+    }
+    .side-nav a.active {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-weight: 700;
+    }
+    .side-nav a.active::before {
+      background: #60a5fa;
+    }
+    .main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.2fr) minmax(220px, 1fr);
+      align-items: center;
+      gap: 16px;
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255,255,255,0.9);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .topbar-left strong {
+      display: block;
+      font-size: 16px;
+    }
+    .topbar-left span, .topbar-center p, .user-meta {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .topbar-center {
+      text-align: center;
+    }
+    .topbar-center h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+    .topbar-center p {
+      margin: 6px 0 0;
+    }
+    .topbar-right {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 12px;
+    }
+    .user-box {
+      text-align: right;
+    }
+    .logout button, .button, .button-link {
+      padding: 10px 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .button.primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #fff;
+    }
+    .content {
+      padding: 22px 24px 32px;
+      display: grid;
+      gap: 18px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface-soft);
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .panel-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .panel-body {
+      padding: 18px 20px 20px;
+    }
+    .filters {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      margin-bottom: 18px;
+    }
+    label {
+      display: grid;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    input {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .cards {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    }
+    .card {
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    }
+    .card span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .card strong {
+      display: block;
+      font-size: 22px;
+      line-height: 1.2;
+    }
+    .card.success strong { color: var(--success); }
+    .card.warning strong { color: var(--warning); }
+    .card.danger strong { color: var(--danger); }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 26px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #e5e7eb;
+      color: var(--ink);
+    }
+    .badge.success { background: rgba(15,118,110,0.12); color: var(--success); }
+    .badge.warning { background: rgba(180,83,9,0.12); color: var(--warning); }
+    .badge.danger { background: rgba(180,35,24,0.12); color: var(--danger); }
+    .list {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--ink);
+      line-height: 1.7;
+    }
+    .list li + li {
+      margin-top: 6px;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 760px;
+    }
+    th, td {
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 14px;
+      line-height: 1.65;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    th {
+      background: var(--surface-soft);
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .markdown {
+      margin: 0;
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: "SFMono-Regular", "Menlo", monospace;
+      font-size: 13px;
+      line-height: 1.7;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    @media (max-width: 980px) {
+      .app { grid-template-columns: 1fr; }
+      .topbar { grid-template-columns: 1fr; }
+      .topbar-center, .user-box { text-align: left; }
+      .topbar-right { justify-content: space-between; }
+      .content { padding: 16px 14px 28px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <small>Alert Forwarder</small>
+        <strong>后台管理</strong>
+      </div>
+      <nav class="side-nav">
+        {{ range .Navigation }}
+        <a href="{{ .Href }}" class="{{ if .Active }}active{{ end }}">{{ .Label }}</a>
+        {{ end }}
+      </nav>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <strong>巡检报告</strong>
+          <span>Inspection Report Center</span>
+        </div>
+        <div class="topbar-center">
+          <h1>{{ .Heading }}</h1>
+          <p>{{ .Description }}</p>
+        </div>
+        <div class="topbar-right">
+          <div class="user-box">
+            <strong>{{ .Username }}</strong>
+            <div class="user-meta">当前登录用户</div>
+          </div>
+          <form class="logout" method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+            <button type="submit">退出登录</button>
+          </form>
+        </div>
+      </header>
+
+      <section class="content">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>生成条件</h2>
+              <p>优先使用本地历史生成巡检报告，缺失数据会自动尝试从 VictoriaMetrics、Loki 和组件健康探针补充。</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <form method="get" action="/ui/report">
+              <div class="filters">
+                <label>
+                  命名空间
+                  <select name="namespace">
+                    {{ range .Filters.NamespaceOptions }}
+                    <option value="{{ .Value }}" {{ if .Selected }}selected{{ end }}>{{ .Label }}</option>
+                    {{ end }}
+                  </select>
+                </label>
+                <label>
+                  开始日期
+                  <input type="date" name="start_date" value="{{ .Filters.StartDate }}">
+                </label>
+                <label>
+                  结束日期
+                  <input type="date" name="end_date" value="{{ .Filters.EndDate }}">
+                </label>
+              </div>
+              <div class="actions">
+                <a class="button-link" href="/ui/report">重置</a>
+                <button class="button primary" type="submit">生成巡检报告</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        {{ if .HasReport }}
+        <section class="cards">
+          {{ range .SummaryCards }}
+          <article class="card {{ .Tone }}">
+            <span>{{ .Label }}</span>
+            <strong>{{ .Value }}</strong>
+          </article>
+          {{ end }}
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>报告概况</h2>
+              <p>报告编号 {{ .ReportID }}，巡检环境 {{ .Namespace }}，时间 {{ .GeneratedAt }}</p>
+            </div>
+            <div class="actions">
+              <a class="button-link" href="{{ .ExportMarkdownHref }}">导出 Markdown</a>
+              <a class="button-link" href="{{ .ExportJSONHref }}">导出 JSON</a>
+            </div>
+          </div>
+          <div class="panel-body">
+            <p><span class="badge {{ if eq .OverallStatus "正常" }}success{{ else if eq .OverallStatus "异常" }}danger{{ else }}warning{{ end }}">{{ .OverallStatus }}</span></p>
+            <ul class="list">
+              {{ range .Summary }}
+              <li>{{ . }}</li>
+              {{ end }}
+            </ul>
+            {{ if .FallbackNotes }}
+            <h3>兜底与数据说明</h3>
+            <ul class="list">
+              {{ range .FallbackNotes }}
+              <li>{{ . }}</li>
+              {{ end }}
+            </ul>
+            {{ end }}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>巡检范围</h2><p>本次报告覆盖的模块和对象。</p></div></div>
+          <div class="panel-body table-wrap">
+            <table>
+              <thead><tr><th>模块</th><th>巡检对象</th><th>状态</th><th>说明</th></tr></thead>
+              <tbody>
+                {{ range .Scope }}
+                <tr><td>{{ .Module }}</td><td>{{ .Target }}</td><td>{{ .Status }}</td><td>{{ .Summary }}</td></tr>
+                {{ end }}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>集群资源巡检</h2><p>Kubernetes 集群状态与资源使用情况。</p></div></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>检查项</th><th>结果</th><th>说明</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .ClusterChecks }}
+                  <tr><td>{{ .Item }}</td><td>{{ .Status }}</td><td>{{ .Summary }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="margin-top:18px;">
+              <table>
+                <thead><tr><th>资源项</th><th>当前情况</th><th>阈值/建议</th><th>结论</th><th>来源</th><th>说明</th></tr></thead>
+                <tbody>
+                  {{ range .ResourceMetrics }}
+                  <tr><td>{{ .Item }}</td><td>{{ .Current }}</td><td>{{ .Threshold }}</td><td>{{ .Status }}</td><td>{{ .Source }}</td><td>{{ .Note }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>监控套件巡检</h2><p>监控组件、业务微服务和中间件状态。</p></div></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>组件</th><th>状态</th><th>说明</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .Monitoring }}
+                  <tr><td>{{ .Name }}</td><td>{{ .Status }}</td><td>{{ .Summary }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="margin-top:18px;">
+              <table>
+                <thead><tr><th>业务微服务</th><th>期望实例</th><th>可用实例</th><th>状态</th><th>说明</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .Microservices }}
+                  <tr><td>{{ .Name }}</td><td>{{ .Desired }}</td><td>{{ .Available }}</td><td>{{ .Status }}</td><td>{{ .Summary }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="margin-top:18px;">
+              <table>
+                <thead><tr><th>中间件</th><th>期望实例</th><th>可用实例</th><th>状态</th><th>说明</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .Middleware }}
+                  <tr><td>{{ .Name }}</td><td>{{ .Desired }}</td><td>{{ .Available }}</td><td>{{ .Status }}</td><td>{{ .Summary }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>告警情况汇总</h2><p>周期内告警统计与重点告警明细。</p></div></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>规则名</th><th>出现次数</th></tr></thead>
+                <tbody>
+                  {{ range .TopRules }}
+                  <tr><td>{{ .RuleName }}</td><td>{{ .Count }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="margin-top:18px;">
+              <table>
+                <thead><tr><th>告警名称</th><th>级别</th><th>状态</th><th>首次时间</th><th>最近时间</th><th>影响范围</th><th>摘要</th><th>处理建议</th></tr></thead>
+                <tbody>
+                  {{ range .HighlightedAlerts }}
+                  <tr><td>{{ .AlertName }}</td><td>{{ .Level }}</td><td>{{ .Status }}</td><td>{{ .StartedAt }}</td><td>{{ .UpdatedAt }}</td><td>{{ .Scope }}</td><td>{{ .Summary }}</td><td>{{ .Advice }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>问题清单与日志</h2><p>结合告警和日志汇总需要重点处理的问题。</p></div></div>
+          <div class="panel-body">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>标题</th><th>影响范围</th><th>状态</th><th>处理建议</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .Issues }}
+                  <tr><td>{{ .Title }}</td><td>{{ .ImpactScope }}</td><td>{{ .Status }}</td><td>{{ .Advice }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            {{ if .RecentLogs }}
+            <div class="table-wrap" style="margin-top:18px;">
+              <table>
+                <thead><tr><th>时间</th><th>标签</th><th>日志内容</th><th>来源</th></tr></thead>
+                <tbody>
+                  {{ range .RecentLogs }}
+                  <tr><td>{{ .Time }}</td><td>{{ .Labels }}</td><td>{{ .Message }}</td><td>{{ .Source }}</td></tr>
+                  {{ end }}
+                </tbody>
+              </table>
+            </div>
+            {{ end }}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>Markdown 预览</h2><p>当前导出的 Markdown 内容预览，便于快速确认格式。</p></div></div>
+          <div class="panel-body">
+            <pre class="markdown">{{ .MarkdownPreview }}</pre>
+          </div>
+        </section>
+        {{ end }}
+      </section>
+    </main>
+  </div>
+</body>
+</html>

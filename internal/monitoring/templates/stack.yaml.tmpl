@@ -1,0 +1,1373 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alert-forwarder-monitoring-sync
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+type: Opaque
+stringData:
+  token: {{ q .SyncToken }}
+  grafana-admin-password: {{ q .SyncToken }}
+{{ if .Stack.Modules.VictoriaMetrics }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-victoria-metrics-data
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{ if .Stack.StorageClass }}storageClassName: {{ q .Stack.StorageClass }}{{ end }}
+  resources:
+    requests:
+      storage: {{ .Stack.Storage.VictoriaMetricsSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-metrics
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: victoria-metrics
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  type: {{ .Stack.ServiceType }}
+  selector:
+    app.kubernetes.io/name: victoria-metrics
+  ports:
+    - name: http
+      port: 8428
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: victoria-metrics
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: victoria-metrics
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  serviceName: victoria-metrics
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: victoria-metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: victoria-metrics
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      securityContext:
+        fsGroup: 1000
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: victoria-metrics
+          image: {{ image .Stack.ImageRegistry .Stack.Images.VictoriaMetrics }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-storageDataPath=/victoria-metrics-data"
+            - "-retentionPeriod={{ .VictoriaMetrics.Retention }}"
+            - "-httpListenAddr=:8428"
+          ports:
+            - name: http
+              containerPort: 8428
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.VictoriaMetrics.RequestCPU }}
+              memory: {{ q .Stack.Resources.VictoriaMetrics.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.VictoriaMetrics.LimitCPU }}
+              memory: {{ q .Stack.Resources.VictoriaMetrics.LimitMemory }}
+          volumeMounts:
+            - name: data
+              mountPath: /victoria-metrics-data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: alert-forwarder-victoria-metrics-data
+{{ end }}
+{{ if .Stack.Modules.VMAgent }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vmagent
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alert-forwarder-vmagent-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/metrics", "services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch"]
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-vmagent-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alert-forwarder-vmagent-{{ .Stack.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: vmagent
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-vmagent-queue
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{ if .Stack.StorageClass }}storageClassName: {{ q .Stack.StorageClass }}{{ end }}
+  resources:
+    requests:
+      storage: {{ .Stack.Storage.VMAgentQueueSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vmagent
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: vmagent
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: vmagent
+  ports:
+    - name: http
+      port: 8429
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vmagent
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: vmagent
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vmagent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vmagent
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      serviceAccountName: vmagent
+      securityContext:
+        fsGroup: 1000
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      initContainers:
+        - name: config-bootstrap
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-once"
+            - "-sync-component=vmagent"
+            - "-sync-dir=/etc/vmagent-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/vmagent-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      containers:
+        - name: vmagent
+          image: {{ image .Stack.ImageRegistry .Stack.Images.VMAgent }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-promscrape.config=/etc/vmagent-managed/vmagent.yml"
+            - "-promscrape.configCheckInterval={{ .VictoriaMetrics.ConfigCheckInterval }}"
+            - "-remoteWrite.url=http://victoria-metrics:8428/api/v1/write"
+            - "-remoteWrite.tmpDataPath=/vmagent-remotewrite-data"
+            - "-httpListenAddr=:8429"
+          ports:
+            - name: http
+              containerPort: 8429
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.VMAgent.RequestCPU }}
+              memory: {{ q .Stack.Resources.VMAgent.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.VMAgent.LimitCPU }}
+              memory: {{ q .Stack.Resources.VMAgent.LimitMemory }}
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/vmagent-managed, readOnly: true}
+            - {name: queue, mountPath: /vmagent-remotewrite-data}
+        - name: config-sync
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-component=vmagent"
+            - "-sync-dir=/etc/vmagent-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+            - "-sync-interval={{ .VictoriaMetrics.ConfigCheckInterval }}"
+          resources:
+            requests: {cpu: "10m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "128Mi"}
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/vmagent-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      volumes:
+        - {name: managed-config, emptyDir: {}}
+        - name: queue
+          persistentVolumeClaim: {claimName: alert-forwarder-vmagent-queue}
+        - name: sync-token
+          secret: {secretName: alert-forwarder-monitoring-sync}
+{{ end }}
+{{ if .Stack.Modules.VMAlert }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vmalert
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: vmalert
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: vmalert
+  ports:
+    - name: http
+      port: 8880
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vmalert
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: vmalert
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vmalert
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vmalert
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      securityContext:
+        fsGroup: 1000
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      initContainers:
+        - name: rules-bootstrap
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-once"
+            - "-sync-component=vmalert"
+            - "-sync-dir=/etc/vmalert-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+          volumeMounts:
+            - {name: managed-rules, mountPath: /etc/vmalert-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      containers:
+        - name: vmalert
+          image: {{ image .Stack.ImageRegistry .Stack.Images.VMAlert }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-rule=/etc/vmalert-managed/*.yml"
+            - "-configCheckInterval={{ .VictoriaMetrics.ConfigCheckInterval }}"
+            - "-evaluationInterval={{ .VictoriaMetrics.EvaluationInterval }}"
+            - "-datasource.url=http://victoria-metrics:8428"
+            - "-remoteWrite.url=http://victoria-metrics:8428"
+            - "-remoteRead.url=http://victoria-metrics:8428"
+            - "-notifier.url=http://alertmanager:9093"
+            - "-httpListenAddr=:8880"
+          ports:
+            - name: http
+              containerPort: 8880
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.VMAlert.RequestCPU }}
+              memory: {{ q .Stack.Resources.VMAlert.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.VMAlert.LimitCPU }}
+              memory: {{ q .Stack.Resources.VMAlert.LimitMemory }}
+          volumeMounts:
+            - {name: managed-rules, mountPath: /etc/vmalert-managed, readOnly: true}
+        - name: rules-sync
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-component=vmalert"
+            - "-sync-dir=/etc/vmalert-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+            - "-sync-interval={{ .VictoriaMetrics.ConfigCheckInterval }}"
+          resources:
+            requests: {cpu: "10m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "128Mi"}
+          volumeMounts:
+            - {name: managed-rules, mountPath: /etc/vmalert-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      volumes:
+        - {name: managed-rules, emptyDir: {}}
+        - name: sync-token
+          secret: {secretName: alert-forwarder-monitoring-sync}
+{{ end }}
+{{ if .Stack.Modules.Alertmanager }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-alertmanager-data
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{ if .Stack.StorageClass }}storageClassName: {{ q .Stack.StorageClass }}{{ end }}
+  resources:
+    requests:
+      storage: {{ .Stack.Storage.AlertmanagerSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: alertmanager
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  type: {{ .Stack.ServiceType }}
+  selector:
+    app.kubernetes.io/name: alertmanager
+  ports:
+    - name: http
+      port: 9093
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: alertmanager
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: alertmanager
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  serviceName: alertmanager
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alertmanager
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      securityContext:
+        fsGroup: 65534
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      initContainers:
+        - name: config-bootstrap
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-once"
+            - "-sync-component=alertmanager"
+            - "-sync-dir=/etc/alertmanager-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/alertmanager-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      containers:
+        - name: alertmanager
+          image: {{ image .Stack.ImageRegistry .Stack.Images.Alertmanager }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--config.file=/etc/alertmanager-managed/alertmanager.yml"
+            - "--storage.path=/alertmanager"
+            - "--web.listen-address=:9093"
+            - "--cluster.listen-address="
+          ports:
+            - name: http
+              containerPort: 9093
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.Alertmanager.RequestCPU }}
+              memory: {{ q .Stack.Resources.Alertmanager.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.Alertmanager.LimitCPU }}
+              memory: {{ q .Stack.Resources.Alertmanager.LimitMemory }}
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/alertmanager-managed, readOnly: true}
+            - {name: data, mountPath: /alertmanager}
+        - name: config-sync
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-component=alertmanager"
+            - "-sync-dir=/etc/alertmanager-managed"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+            - "-sync-reload-url=http://127.0.0.1:9093/-/reload"
+            - "-sync-interval={{ .VictoriaMetrics.ConfigCheckInterval }}"
+          resources:
+            requests: {cpu: "10m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "128Mi"}
+          volumeMounts:
+            - {name: managed-config, mountPath: /etc/alertmanager-managed}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      volumes:
+        - {name: managed-config, emptyDir: {}}
+        - name: data
+          persistentVolumeClaim: {claimName: alert-forwarder-alertmanager-data}
+        - name: sync-token
+          secret: {secretName: alert-forwarder-monitoring-sync}
+{{ end }}
+{{ if .Stack.Modules.KubeStateMetrics }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-state-metrics
+  namespace: {{ .Stack.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alert-forwarder-kube-state-metrics-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets", "nodes", "pods", "services", "resourcequotas", "replicationcontrollers", "limitranges", "persistentvolumeclaims", "persistentvolumes", "namespaces", "endpoints"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets", "daemonsets", "deployments", "replicasets"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs", "jobs"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "volumeattachments"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-kube-state-metrics-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alert-forwarder-kube-state-metrics-{{ .Stack.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: kube-state-metrics
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: kube-state-metrics
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: kube-state-metrics
+  ports:
+    - name: metrics
+      port: 8080
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: kube-state-metrics
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kube-state-metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-state-metrics
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      serviceAccountName: kube-state-metrics
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: kube-state-metrics
+          image: {{ image .Stack.ImageRegistry .Stack.Images.KubeStateMetrics }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /, port: metrics}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: {{ q .Stack.Resources.KubeStateMetrics.RequestCPU }}, memory: {{ q .Stack.Resources.KubeStateMetrics.RequestMemory }}}
+            limits: {cpu: {{ q .Stack.Resources.KubeStateMetrics.LimitCPU }}, memory: {{ q .Stack.Resources.KubeStateMetrics.LimitMemory }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+{{ end }}
+{{ if .Stack.Modules.NodeExporter }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-exporter
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app: node-exporter
+    app.kubernetes.io/name: node-exporter
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: node-exporter
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: node-exporter
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: node-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: node-exporter
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      hostNetwork: true
+      hostPID: true
+      tolerations:
+        - operator: Exists
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: node-exporter
+          image: {{ image .Stack.ImageRegistry .Stack.Images.NodeExporter }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--path.procfs=/host/proc"
+            - "--path.sysfs=/host/sys"
+            - "--path.rootfs=/host/root"
+            - "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)"
+          ports:
+            - name: metrics
+              containerPort: 9100
+          resources:
+            requests: {cpu: {{ q .Stack.Resources.NodeExporter.RequestCPU }}, memory: {{ q .Stack.Resources.NodeExporter.RequestMemory }}}
+            limits: {cpu: {{ q .Stack.Resources.NodeExporter.LimitCPU }}, memory: {{ q .Stack.Resources.NodeExporter.LimitMemory }}}
+          securityContext:
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: proc, mountPath: /host/proc, readOnly: true}
+            - {name: sys, mountPath: /host/sys, readOnly: true}
+            - {name: root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer}
+      volumes:
+        - {name: proc, hostPath: {path: /proc}}
+        - {name: sys, hostPath: {path: /sys}}
+        - {name: root, hostPath: {path: /}}
+{{ end }}
+{{ if .Stack.Modules.Grafana }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: VictoriaMetrics
+        type: prometheus
+        access: proxy
+        url: http://victoria-metrics:8428
+        isDefault: true
+        editable: false
+      - name: Loki
+        type: loki
+        access: proxy
+        url: http://loki:3100
+        editable: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-grafana-data
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{ if .Stack.StorageClass }}storageClassName: {{ q .Stack.StorageClass }}{{ end }}
+  resources:
+    requests:
+      storage: {{ .Stack.Storage.GrafanaSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  type: {{ .Stack.ServiceType }}
+  selector:
+    app.kubernetes.io/name: grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: grafana
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      securityContext:
+        fsGroup: 472
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: grafana
+          image: {{ image .Stack.ImageRegistry .Stack.Images.Grafana }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: GF_SECURITY_ADMIN_USER, value: admin}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: alert-forwarder-monitoring-sync, key: grafana-admin-password}}
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.Grafana.RequestCPU }}
+              memory: {{ q .Stack.Resources.Grafana.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.Grafana.LimitCPU }}
+              memory: {{ q .Stack.Resources.Grafana.LimitMemory }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: alert-forwarder-grafana-data}
+        - name: provisioning
+          configMap: {name: grafana-provisioning}
+{{ end }}
+{{ if .Stack.Modules.Loki }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-config
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+data:
+  loki.yaml: |
+    auth_enabled: false
+    server:
+      http_listen_port: 3100
+      grpc_server_max_recv_msg_size: 16777216
+      grpc_server_max_send_msg_size: 16777216
+    common:
+      path_prefix: /loki
+      replication_factor: 1
+      ring:
+        kvstore:
+          store: inmemory
+    schema_config:
+      configs:
+        - from: "2024-01-01"
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+    storage_config:
+      tsdb_shipper:
+        active_index_directory: /loki/index
+        cache_location: /loki/cache
+      filesystem:
+        directory: /loki/chunks
+    limits_config:
+      retention_period: 360h
+      ingestion_rate_mb: 16
+      ingestion_burst_size_mb: 32
+      max_line_size: 256KB
+      max_line_size_truncate: true
+    compactor:
+      working_directory: /loki/compactor
+      retention_enabled: true
+      delete_request_store: filesystem
+    ruler:
+      storage:
+        type: local
+        local:
+          directory: /etc/loki-rules
+      rule_path: /loki/ruler-temp
+      alertmanager_url: http://alertmanager:9093
+      enable_alertmanager_v2: true
+      enable_api: false
+      evaluation_interval: {{ .Loki.EvaluationInterval }}
+      poll_interval: {{ .Loki.PollInterval }}
+      ring:
+        kvstore:
+          store: inmemory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-loki-data
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{ if .Stack.StorageClass }}storageClassName: {{ q .Stack.StorageClass }}{{ end }}
+  resources:
+    requests:
+      storage: {{ .Stack.Storage.LokiSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: loki
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: loki
+  ports:
+    - name: http
+      port: 3100
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: loki
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: loki
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  serviceName: loki
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: loki
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: loki
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      securityContext:
+        fsGroup: 10001
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      initContainers:
+        - name: rules-bootstrap
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-once"
+            - "-sync-component=loki"
+            - "-sync-dir=/etc/loki-rules"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+          volumeMounts:
+            - {name: rules, mountPath: /etc/loki-rules}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      containers:
+        - name: loki
+          image: {{ image .Stack.ImageRegistry .Stack.Images.Loki }}
+          imagePullPolicy: IfNotPresent
+          args: ["-config.file=/etc/loki/loki.yaml"]
+          ports:
+            - name: http
+              containerPort: 3100
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.Loki.RequestCPU }}
+              memory: {{ q .Stack.Resources.Loki.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.Loki.LimitCPU }}
+              memory: {{ q .Stack.Resources.Loki.LimitMemory }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/loki/loki.yaml, subPath: loki.yaml, readOnly: true}
+            - {name: data, mountPath: /loki}
+            - {name: rules, mountPath: /etc/loki-rules, readOnly: true}
+        - name: rules-sync
+          image: {{ image .Stack.ImageRegistry .Stack.Images.ConfigSync }}
+          imagePullPolicy: IfNotPresent
+          command: ["/app/alert-forwarder"]
+          args:
+            - "-mode=config-sync"
+            - "-sync-component=loki"
+            - "-sync-dir=/etc/loki-rules"
+            - "-sync-url={{ .Stack.ControlPlaneURL }}"
+            - "-sync-token-file=/var/run/alert-forwarder-sync/token"
+            - "-sync-interval={{ .Loki.PollInterval }}"
+          resources:
+            requests: {cpu: "10m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "128Mi"}
+          volumeMounts:
+            - {name: rules, mountPath: /etc/loki-rules}
+            - {name: sync-token, mountPath: /var/run/alert-forwarder-sync, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: loki-config}
+        - name: data
+          persistentVolumeClaim: {claimName: alert-forwarder-loki-data}
+        - {name: rules, emptyDir: {}}
+        - name: sync-token
+          secret: {secretName: alert-forwarder-monitoring-sync}
+{{ end }}
+{{ if .Stack.Modules.Alloy }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: {{ .Stack.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alert-forwarder-alloy-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "services", "endpoints", "pods", "namespaces"]
+    verbs: ["get", "watch", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-alloy-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alert-forwarder-alloy-{{ .Stack.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+data:
+  config.alloy: |
+    discovery.kubernetes "pods" {
+      role = "pod"
+    }
+
+    discovery.relabel "pod_logs" {
+      targets = discovery.kubernetes.pods.targets
+
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        action = "keep"
+        regex = sys.env("HOSTNAME")
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label = "container"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+        separator = "/"
+        replacement = "/var/log/pods/*$1/*.log"
+        target_label = "__path__"
+      }
+    }
+
+    loki.source.file "pod_logs" {
+      targets = discovery.relabel.pod_logs.output
+      forward_to = [loki.process.pod_logs.receiver]
+      tail_from_end = true
+
+      file_match {
+        enabled = true
+        sync_period = "10s"
+      }
+    }
+
+    loki.process "pod_logs" {
+      stage.cri {}
+      forward_to = [loki.write.default.receiver]
+    }
+
+    loki.write "default" {
+      endpoint {
+        url = "http://loki:3100/loki/api/v1/push"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: alloy
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: alloy
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      serviceAccountName: alloy
+      tolerations:
+        - operator: Exists
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: alloy
+          image: {{ image .Stack.ImageRegistry .Stack.Images.Alloy }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - run
+            - /etc/alloy/config.alloy
+            - --storage.path=/var/lib/alloy
+            - --server.http.listen-addr=0.0.0.0:12345
+          env:
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: http
+              containerPort: 12345
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.Alloy.RequestCPU }}
+              memory: {{ q .Stack.Resources.Alloy.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.Alloy.LimitCPU }}
+              memory: {{ q .Stack.Resources.Alloy.LimitMemory }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alloy/config.alloy, subPath: config.alloy, readOnly: true}
+            - {name: positions, mountPath: /var/lib/alloy}
+            - {name: logs, mountPath: /var/log, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: alloy-config}
+        - name: positions
+          hostPath: {path: /var/lib/alloy, type: DirectoryOrCreate}
+        - name: logs
+          hostPath: {path: /var/log}
+{{ end }}
+{{ if .Stack.Modules.RedisExporter }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-exporter
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app: redis-exporter
+    app.kubernetes.io/name: redis-exporter
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis-exporter
+  template:
+    metadata:
+      labels:
+        app: redis-exporter
+        app.kubernetes.io/name: redis-exporter
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: redis-exporter
+          image: {{ image .Stack.ImageRegistry .Stack.Images.RedisExporter }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config-command=-
+          env:
+            - name: REDIS_ADDR
+              value: {{ q .Stack.RedisExporter.Address }}
+            - name: SKIP_LATENCY_HISTOGRAM
+              value: {{ q (printf "%t" .Stack.RedisExporter.SkipLatencyHistogram) }}
+            {{ if .Stack.RedisExporter.PasswordSecretName }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Stack.RedisExporter.PasswordSecretName }}
+                  key: {{ .Stack.RedisExporter.PasswordSecretKey }}
+            {{ end }}
+          ports:
+            - name: metrics
+              containerPort: 9121
+          readinessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: {{ q .Stack.Resources.RedisExporter.RequestCPU }}
+              memory: {{ q .Stack.Resources.RedisExporter.RequestMemory }}
+            limits:
+              cpu: {{ q .Stack.Resources.RedisExporter.LimitCPU }}
+              memory: {{ q .Stack.Resources.RedisExporter.LimitMemory }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-exporter
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app: redis-exporter
+    app.kubernetes.io/name: redis-exporter
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: redis-exporter
+  ports:
+    - name: metrics
+      port: 9121
+      targetPort: metrics
+  type: ClusterIP
+{{ end }}
+{{ if .Stack.Modules.MetricsServer }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: metrics-server
+  namespace: {{ .Stack.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: system:alert-forwarder-metrics-server-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+rules:
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods", "nodes", "nodes/stats", "namespaces", "configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-metrics-server-auth-delegator-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-metrics-server-{{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:alert-forwarder-metrics-server-{{ .Stack.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alert-forwarder-metrics-server-auth-reader
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: extension-apiserver-authentication-reader
+subjects:
+  - kind: ServiceAccount
+    name: metrics-server
+    namespace: {{ .Stack.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-server
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: metrics-server
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  selector:
+    app.kubernetes.io/name: metrics-server
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-server
+  namespace: {{ .Stack.Namespace }}
+  labels:
+    app.kubernetes.io/name: metrics-server
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: metrics-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: metrics-server
+        app.kubernetes.io/managed-by: alert-forwarder
+    spec:
+      serviceAccountName: metrics-server
+      {{ if .Stack.ImagePullSecret }}imagePullSecrets:
+        - name: {{ .Stack.ImagePullSecret }}{{ end }}
+      containers:
+        - name: metrics-server
+          image: {{ image .Stack.ImageRegistry .Stack.Images.MetricsServer }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --cert-dir=/tmp
+            - --secure-port=10250
+            - --kubelet-preferred-address-types=InternalIP,ExternalIP,Hostname
+            - --kubelet-insecure-tls
+            - --kubelet-use-node-status-port
+            - --metric-resolution=15s
+          ports:
+            - name: https
+              containerPort: 10250
+          readinessProbe:
+            httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: {{ q .Stack.Resources.MetricsServer.RequestCPU }}, memory: {{ q .Stack.Resources.MetricsServer.RequestMemory }}}
+            limits: {cpu: {{ q .Stack.Resources.MetricsServer.LimitCPU }}, memory: {{ q .Stack.Resources.MetricsServer.LimitMemory }}}
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1beta1.metrics.k8s.io
+  labels:
+    app.kubernetes.io/managed-by: alert-forwarder
+spec:
+  service:
+    name: metrics-server
+    namespace: {{ .Stack.Namespace }}
+  group: metrics.k8s.io
+  version: v1beta1
+  insecureSkipTLSVerify: true
+  groupPriorityMinimum: 100
+  versionPriority: 100
+{{ end }}

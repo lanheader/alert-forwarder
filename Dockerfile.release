@@ -1,0 +1,19 @@
+ARG RUNTIME_BASE=docker-inter.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026072711
+
+FROM ${RUNTIME_BASE}
+
+ARG TARGETARCH
+
+USER root
+
+COPY build/release/${TARGETARCH}/alert-forwarder /app/alert-forwarder
+COPY frontend/dist /usr/share/nginx/html/ui
+COPY config/config.example.yaml /app/config.yaml
+COPY nginx/nginx.conf /etc/nginx/nginx.conf
+COPY docker/start.sh /app/start.sh
+
+RUN chmod +x /app/alert-forwarder /app/start.sh
+
+USER alertforwarder
+
+ENTRYPOINT ["/app/start.sh"]

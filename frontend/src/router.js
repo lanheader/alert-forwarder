@@ -1,19 +1,28 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import ReportPage from './pages/ReportPage.vue'
-import HistoryPage from './pages/HistoryPage.vue'
-import HistoryDetailPage from './pages/HistoryDetailPage.vue'
-import SettingsPage from './pages/SettingsPage.vue'
-import RuntimeListPage from './pages/RuntimeListPage.vue'
-import DefaultRuntimePage from './pages/DefaultRuntimePage.vue'
-import RuntimeProfilePage from './pages/RuntimeProfilePage.vue'
-import MonitoringStackPage from './pages/MonitoringStackPage.vue'
-import ScrapeJobsPage from './pages/ScrapeJobsPage.vue'
-import AlertRulesPage from './pages/AlertRulesPage.vue'
-import AlertmanagerConfigPage from './pages/AlertmanagerConfigPage.vue'
-import ReceiverListPage from './pages/ReceiverListPage.vue'
-import ReceiverDetailPage from './pages/ReceiverDetailPage.vue'
+import ReportPage from './apps/inspection/views/ReportPage.vue'
+import HistoryPage from './apps/console/views/HistoryPage.vue'
+import HistoryDetailPage from './apps/console/views/HistoryDetailPage.vue'
+import SettingsPage from './apps/console/views/SettingsPage.vue'
+import RuntimeListPage from './apps/console/views/RuntimeListPage.vue'
+import DefaultRuntimePage from './apps/console/views/DefaultRuntimePage.vue'
+import RuntimeProfilePage from './apps/console/views/RuntimeProfilePage.vue'
+import MonitoringStackPage from './apps/monitoring/views/MonitoringStackPage.vue'
+import ScrapeJobsPage from './apps/monitoring/views/ScrapeJobsPage.vue'
+import AlertRulesPage from './apps/monitoring/views/AlertRulesPage.vue'
+import AlertmanagerConfigPage from './apps/monitoring/views/AlertmanagerConfigPage.vue'
+import ReceiverListPage from './apps/console/views/ReceiverListPage.vue'
+import ReceiverDetailPage from './apps/console/views/ReceiverDetailPage.vue'
+import LoginPage from './apps/console/views/LoginPage.vue'
 
 const routes = [
+  {
+    path: '/login',
+    component: LoginPage,
+    meta: {
+      public: true,
+      title: '登录'
+    }
+  },
   {
     path: '/',
     redirect: '/report'

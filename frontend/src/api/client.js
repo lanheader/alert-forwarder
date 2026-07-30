@@ -77,8 +77,8 @@ async function request(url, options = {}) {
   }
 
   const response = await fetch(finalURL, init)
-  if (response.status === 401) {
-    window.location.href = '/login'
+  if (response.status === 401 && window.location.pathname !== '/ui/login') {
+    window.location.href = '/ui/login'
     throw new ApiError('未登录或登录已失效', 401)
   }
 

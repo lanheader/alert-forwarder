@@ -44,7 +44,7 @@
 - 构建 / 测试：
   - `go build -mod=vendor ./...`
   - `go test -mod=vendor ./...`
-  - `go test -mod=vendor ./internal/monitoring ./internal/webui`
+  - `go test -mod=vendor ./internal/apps/monitoring ./internal/apps/console`
 - 本地运行：
   - `export WEB_SESSION_SECRET=dev-session-secret`
   - `go run -mod=vendor ./cmd/alert-forwarder -config ./config/config.example.yaml`
@@ -54,21 +54,28 @@
   - 构建前必须先生成 `frontend/dist`
   - `Dockerfile.release` 适合复用现有运行时底座覆盖二进制与前端资源
 
-## 目录速览
+## 多 App 目录
 
 - `cmd/alert-forwarder`：主入口，支持 `server` 和 `config-sync`
-- `internal/app`：核心业务编排与 webhook 主流程
+- 每个 App 参考 `service-cmdb/apps`：根包维护领域模型与 Service 接口，`api/` 放 HTTP Controller，`impl/` 放具体实现和 DAO。
+- `internal/apps/forwarding`：Webhook 与告警模型；`api/` 为入口，`impl/` 包含转发、路由、通知和消息渲染。
+- `internal/apps/console`：控制台 Service 与历史查询契约；`api/` 只提供 JSON API，`impl/` 提供历史仓储。
+- `internal/apps/monitoring`：监控配置、应用目录和清单领域规则；`api/` 提供管理接口，`impl/` 负责数据库、Kubernetes 和同步。
+- `internal/apps/inspection`：巡检模型与报告输出；`api/` 负责导出，`impl/` 负责数据采集。
+- App 根包不得依赖自身 `api`/`impl`；`api` 不得依赖自身 `impl`；具体实现统一由 `cmd/alert-forwarder` 组装。
+- Kubernetes 清单类型映射与解析以 `internal/apps/monitoring/resource_manifest.go` 为唯一实现，`impl` 只负责 API 操作。
+- 后端 App 的生产 Go 文件以 1300 行为上限；超过时按职责在同一 App/package 内拆分，不要新增空壳层级。
 - `internal/config`：启动配置加载与校验
 - `internal/runtimecfg`：运行时配置快照、持久化与热生效
-- `internal/httpapi`：HTTP API 与控制面入口
-- `internal/render`：飞书 / 邮件渲染与模板校验
-- `internal/storage`：SQLite 打开、迁移、仓储
-- `internal/webui`：登录、服务端模板页、JSON API
-- `internal/monitoring`：监控控制平面、应用目录、Kubernetes 渲染 / 校验 / 发布
-- `internal/report`：巡检报告采集与渲染
-- `frontend/src`：新的 SPA 控制台
+- `internal/storage`：跨 App 共用的 SQLite 基础仓储
+- `internal/httpjson`：跨 App 共用的 JSON 请求解码、响应和错误结构；禁止各 API 重复实现。
+- `frontend/src/apps`：按 console、monitoring、inspection 划分的 SPA View
+- Vue 是唯一 Web View；禁止恢复 `templates/web` 或 Go 服务端页面渲染。
+- `frontend/src/components`：跨 App 共享组件
 - `k8s`：通用引导清单
 - `docker`、`nginx`：容器启动与反向代理
+
+依赖方向必须保持：`Controller -> Service -> Model/Repository/View`。App 之间通过接口或公开 Model 协作，禁止 Service 反向引用 HTTP Controller。
 
 ## 架构重点
 
@@ -110,6 +117,7 @@
 - 消息模板只允许 Jinja2 风格；不要恢复旧 `${...}` 语法。
 - 涉及告警渲染或投递错误时，注意走 `redact` / `sanitizeDeliveryError` 思路，避免凭据泄漏。
 - Docker 镜像依赖 `frontend/dist`；改前端后别忘了重新构建静态资源。
+- 当前代码分布、已拆分热点和下一阶段边界见 `docs/代码分布与深层优化.md`。
 
 ## 测试与风格
 

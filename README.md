@@ -24,6 +24,17 @@
 
 监控系统的部署边界、操作流程和维护方式见 [监控系统管理说明](docs/监控系统管理.md)。
 
+## 代码架构
+
+项目采用参考 `service-cmdb/apps` 的模块化单体结构，每个 App 由“根契约 + `api` + `impl`”组成：
+
+- `forwarding`：告警接收、归一化、路由、通知和消息渲染。
+- `console`：登录、设置、模板、历史、接收器和控制台 API。
+- `monitoring`：监控栈、应用商店、采集任务、告警规则和 Kubernetes 发布。
+- `inspection`：Kubernetes、VictoriaMetrics、Loki 巡检与报告渲染。
+
+控制台页面已统一由 Vue 提供，Go 后端不再维护服务端 HTML View。详细目录和依赖规则见 [多 App 架构说明](docs/架构说明-MVC多App.md)，当前文件规模、热点和后续拆分边界见 [代码分布与深层优化](docs/代码分布与深层优化.md)。
+
 ## 接口与页面
 
 服务接口：
@@ -339,6 +350,8 @@ docker compose up --build
 ```bash
 kubectl apply -k alert-forwarder/k8s/
 ```
+
+与 2026-07-30 线上 `logging` 环境完全对齐的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073014.yaml`](k8s/alert-forwarder-quick-deploy-v2026073014.yaml)。文件头部包含首次创建 Secret、部署、等待就绪和端口转发命令；该清单本身不会创建或覆盖 Secret。
 
 该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
 

@@ -12,8 +12,17 @@ import AlertRulesPage from './apps/monitoring/views/AlertRulesPage.vue'
 import AlertmanagerConfigPage from './apps/monitoring/views/AlertmanagerConfigPage.vue'
 import ReceiverListPage from './apps/console/views/ReceiverListPage.vue'
 import ReceiverDetailPage from './apps/console/views/ReceiverDetailPage.vue'
+import LoginPage from './apps/console/views/LoginPage.vue'
 
 const routes = [
+  {
+    path: '/login',
+    component: LoginPage,
+    meta: {
+      public: true,
+      title: '登录'
+    }
+  },
   {
     path: '/',
     redirect: '/report'

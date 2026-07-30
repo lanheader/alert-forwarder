@@ -54,21 +54,20 @@
   - 构建前必须先生成 `frontend/dist`
   - `Dockerfile.release` 适合复用现有运行时底座覆盖二进制与前端资源
 
-## 多 App MVC 目录
+## 多 App 目录
 
 - `cmd/alert-forwarder`：主入口，支持 `server` 和 `config-sync`
-- `internal/apps/forwarding/controller`：Webhook HTTP Controller
-- `internal/apps/forwarding/model`：Alertmanager 与投递结果 Model
-- `internal/apps/forwarding/service`：告警转发 Service 与业务编排
-- `internal/apps/forwarding/view`：飞书 / 邮件 View 渲染与模板校验
-- `internal/apps/forwarding/normalize`、`router`、`notifier`：转发 App 内部领域组件
-- `internal/apps/console`：控制台 App，文件按 `controller_* / model_* / repository_* / view_*` 分层
-- `internal/apps/monitoring`：监控 App，包含 Model、Service、Repository、View
-- `internal/apps/inspection`：巡检 App，包含 Model、Service、View
+- 每个 App 参考 `service-cmdb/apps`：根包维护领域模型与 Service 接口，`api/` 放 HTTP Controller，`impl/` 放具体实现和 DAO。
+- `internal/apps/forwarding`：Webhook 与告警模型；`api/` 为入口，`impl/` 包含转发、路由、通知和消息渲染。
+- `internal/apps/console`：控制台 Service 与历史查询契约；`api/` 只提供 JSON API，`impl/` 提供历史仓储。
+- `internal/apps/monitoring`：监控配置、应用目录和清单领域规则；`api/` 提供管理接口，`impl/` 负责数据库、Kubernetes 和同步。
+- `internal/apps/inspection`：巡检模型与报告输出；`api/` 负责导出，`impl/` 负责数据采集。
+- App 根包不得依赖自身 `api`/`impl`；`api` 不得依赖自身 `impl`；具体实现统一由 `cmd/alert-forwarder` 组装。
 - `internal/config`：启动配置加载与校验
 - `internal/runtimecfg`：运行时配置快照、持久化与热生效
 - `internal/storage`：跨 App 共用的 SQLite 基础仓储
 - `frontend/src/apps`：按 console、monitoring、inspection 划分的 SPA View
+- Vue 是唯一 Web View；禁止恢复 `templates/web` 或 Go 服务端页面渲染。
 - `frontend/src/components`：跨 App 共享组件
 - `k8s`：通用引导清单
 - `docker`、`nginx`：容器启动与反向代理

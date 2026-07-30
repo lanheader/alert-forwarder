@@ -59,8 +59,8 @@ go vet -mod=vendor ./...
 go test -mod=vendor ./...
 
 # run a single package / test
-go test -mod=vendor ./internal/apps/forwarding/router/ -v
-go test -mod=vendor ./internal/apps/forwarding/view/ -run TestFeishu -v
+go test -mod=vendor ./internal/apps/forwarding/impl/router/ -v
+go test -mod=vendor ./internal/apps/forwarding/impl/renderer/ -run TestFeishu -v
 
 # run locally (needs a session secret for the web console)
 export WEB_SESSION_SECRET="dev-session-secret"
@@ -84,7 +84,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.release -t 
 `cmd/alert-forwarder/main.go` runs in two modes selected by `-mode`:
 
 - **`server`** (default): the HTTP service — webhook ingestion, web console, monitoring control plane.
-- **`config-sync`**: a sidecar that polls Alert Forwarder's bearer-token config-proxy endpoints and reloads a single component's config on disk (`-sync-component` = `vmagent|vmalert|alertmanager|loki`). Used with `-sync-once` for one-shot bootstrap. See `internal/apps/monitoring/service_syncer.go`.
+- **`config-sync`**: a sidecar that polls Alert Forwarder's bearer-token config-proxy endpoints and reloads a single component's config on disk (`-sync-component` = `vmagent|vmalert|alertmanager|loki`). Used with `-sync-once` for one-shot bootstrap. See `internal/apps/monitoring/impl/service_syncer.go`.
 
 ## Two configuration layers
 
@@ -97,7 +97,7 @@ This split is central to the codebase — confusing them causes most bugs:
 
 ## Request flow (`POST /prometheusalert`)
 
-`controller.handlePrometheusAlert` → `service.Service.Handle` (`internal/apps/forwarding/service/service.go`):
+`api.handlePrometheusAlert` → `impl.Service.Handle` (`internal/apps/forwarding/impl/service.go`):
 
 1. Filter alerts by namespace exclusion rules (`AlertFilters`).
 2. `normalize.BuildNotification` produces a `model.Notification`.
@@ -110,26 +110,26 @@ If a profile is disabled, the event is still persisted but not delivered. If all
 
 ## Rendering and templates
 
-`internal/apps/forwarding/view` renders Feishu cards and Email HTML. Message templates use **Jinja2 syntax** via `pongo2/v6` (`github.com/flosch/pongo2/v6`, vendored):
+`internal/apps/forwarding/impl/renderer` renders Feishu cards and Email HTML. Message templates use **Jinja2 syntax** via `pongo2/v6` (`github.com/flosch/pongo2/v6`, vendored):
 
 - `{{ webhook.commonLabels.app }}`, `{% for alert in webhook.alerts %}…{% endfor %}`, `{% if … %}`, index access `webhook.alerts.0.labels.instance`, bracket access for dotted keys `webhook.commonLabels["app.kubernetes.io/name"]`.
 - Legacy `${...}` / `${for}` syntax is **rejected** at render and validation time (`usesLegacyTemplateSyntax`). When editing templates, keep this rejection in place.
-- `view.ValidateRuntimeTemplateSyntax` runs before any runtime-settings save.
+- `renderer.ValidateRuntimeTemplateSyntax` runs before any runtime-settings save.
 
-Web UI templates are server-rendered Go `html/template` files under `templates/web/*.tmpl`, embedded via `templates/embed.go`.
+The Vue SPA is the only Web View. `templates/embed.go` now embeds only the email template.
 
 ## Web console and auth
 
 - `internal/webauth`: bcrypt password check + signed cookie sessions (`SessionManager` keyed off `web.session_secret`).
-- `internal/apps/console`: registers `/login`, `/logout`, `/ui/*` (server-rendered pages), `/api/web/*` (JSON API), and serves embedded assets. State-changing endpoints require a CSRF token (`controller_csrf.go`) in addition to the session cookie.
-- A separate Vue 3 SPA (`frontend/`) is the newer console; `vite build` outputs to `frontend/dist`, which the Docker image serves through nginx.
+- `internal/apps/console/api` registers `/api/web/*` JSON endpoints. State-changing endpoints require a CSRF token in addition to the session cookie.
+- Vue 3 (`frontend/`) owns login and all console pages; `vite build` outputs to `frontend/dist`, served by nginx under `/ui/`.
 
 ## Monitoring control plane (`internal/apps/monitoring`)
 
 The most complex subsystem. `Controller` manages monitoring-stack configuration stored in SQLite (`monitoring_configs`, `monitoring_revisions`, `monitoring_deployments`):
 
 - Draft → preview → publish flow. Publishing renders an **immutable revision** (`Render`), supports Kubernetes dry-run, records deployments, and allows rollback.
-- Published configs are served to sidecars/components via bearer-token endpoints registered in `httpapi/server.go`: `/api/config/v1/vmagent/scrape.yml`, `/api/config/v1/vmalert/rules.yml`, `/api/config/v1/bundle/{component}`, `/api/config/v1/http-sd/`.
+- Published configs are served to sidecars/components via bearer-token endpoints registered in `internal/apps/forwarding/api/server.go`: `/api/config/v1/vmagent/scrape.yml`, `/api/config/v1/vmalert/rules.yml`, `/api/config/v1/bundle/{component}`, `/api/config/v1/http-sd/`.
 - `validate.go` validates generated YAML before publish; `defaults.go` holds component defaults; `templates/` holds generation templates.
 - The app store now has **two layers**:
   - built-in monitoring modules controlled by `Stack.Modules`

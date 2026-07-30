@@ -1,40 +1,42 @@
-# Alert Forwarder 多 App MVC 架构
+# Alert Forwarder 多 App 架构
 
-## 目标
+## 设计基准
 
-项目使用模块化单体架构。所有能力仍在同一个进程和镜像内运行，但代码按业务 App 隔离，避免控制台、告警转发、监控控制面和巡检报告相互侵入。
+项目采用模块化单体，并参考 `service-cmdb/apps` 的组织方式。每个业务 App 只保留三个清晰边界：
 
-本次重构不改变 HTTP 路径、JSON 字段、SQLite 表、运行时配置键、Kubernetes 资源名称和前端路由。
+```text
+app/
+├── *.go        # 领域模型、请求对象、Service 接口和领域规则
+├── api/        # HTTP Controller，仅依赖 App 根包接口
+└── impl/       # Service、DAO、外部客户端和内部实现
+```
 
-## App 划分
+这不是按技术名无限拆目录的传统 MVC。App 根包就是稳定契约，`api` 和 `impl` 分别位于契约两侧。
+
+## 当前目录
 
 ```text
 internal/apps/
 ├── forwarding/
-│   ├── controller/   # POST /prometheusalert、状态与配置代理入口
-│   ├── model/        # AlertmanagerWebhook、Notification、DeliveryResult
-│   ├── service/      # 告警过滤、配置匹配、投递编排、历史清理
-│   ├── view/         # 飞书卡片、邮件 HTML、模板校验
-│   ├── normalize/    # Webhook 到 Notification 的领域转换
-│   ├── router/       # 接收器选择
-│   └── notifier/     # 飞书与邮件基础设施适配器
+│   ├── api/        # Webhook、健康检查、配置代理入口
+│   ├── impl/       # 转发编排及 normalize/router/notifier/renderer
+│   └── *.go        # Alertmanager、Notification、DeliveryResult
 ├── console/
-│   ├── controller_*  # 登录、页面、JSON API、监控与接收器控制器
-│   ├── model_*       # 表单 DTO 与 ViewModel
-│   ├── repository_*  # 控制台使用的数据访问适配器
-│   └── view_*        # 模板、静态资源和报告 Presenter
+│   ├── api/        # 会话、设置、历史、接收器等 JSON API
+│   ├── impl/       # 历史记录 SQLite Repository
+│   └── *.go        # Console Service 与历史查询契约
 ├── monitoring/
-│   ├── model*        # 监控配置、应用、规则、发布版本
-│   ├── service*      # 配置编排、应用参数化、同步、探针和校验
-│   ├── repository_*  # SQLite、Kubernetes、VictoriaMetrics 访问
-│   └── view_*        # YAML、Stack 和组件清单生成
+│   ├── api/        # 应用商店、规则、采集、发布和集群操作 API
+│   ├── impl/       # Controller、SQLite、Kubernetes、MetricsQL、同步器
+│   ├── templates/  # 初始化告警规则和监控栈模板
+│   └── *.go        # 配置模型、应用目录、清单生成和校验规则
 └── inspection/
-    ├── model.go      # 巡检报告领域模型
-    ├── service*      # Kubernetes、VictoriaMetrics、Loki 数据采集
-    └── view_*        # Markdown 报告渲染
+    ├── api/        # 巡检报告导出 Controller
+    ├── impl/       # Kubernetes、VictoriaMetrics、Loki 采集实现
+    └── *.go        # 巡检模型、Service 接口和 Markdown 输出
 ```
 
-前端 View 同样按 App 划分：
+前端页面统一由 Vue 负责：
 
 ```text
 frontend/src/apps/
@@ -43,37 +45,32 @@ frontend/src/apps/
 └── inspection/views/
 ```
 
-共享组件保留在 `frontend/src/components`，共享 API 客户端保留在 `frontend/src/api`。
+Go 后端不再维护 `templates/web`、`view_*` 或 `/ui/*` 服务端页面。Nginx 提供 `frontend/dist`，Go 只提供 `/api/*`、Webhook、健康检查和配置代理。
 
 ## 依赖方向
 
 ```text
-Controller -> Service -> Model
-                    -> Repository
-                    -> View
+api  -> App 根包 <- impl
+              ^
+              |
+             main 负责组装
 ```
 
-- Controller 只负责协议解析、鉴权、参数校验和响应状态码。
-- Service 负责业务流程，不得依赖 HTTP Controller。
-- Model 不依赖 Controller、View 或具体基础设施。
-- Repository 封装 SQLite、Kubernetes、VictoriaMetrics 和 Loki 访问。
-- View 负责飞书、邮件、YAML、Markdown 和页面展示模型。
-- `internal/config`、`runtimecfg`、`storage`、`logging`、`metrics`、`webauth` 是跨 App 公共基础层。
+- App 根包不能导入自身 `api` 或 `impl`。
+- `api` 不能导入自身 `impl`，只通过根包 Service 接口工作。
+- `impl` 不能导入自身 `api`。
+- `cmd/alert-forwarder/main.go` 创建具体实现并完成依赖注入。
+- 跨 App 调用优先依赖目标 App 根包接口；HTTP Controller 不下沉到 Service。
 
-## 跨 App 协作
+以上规则由 `internal/apps/architecture_test.go` 自动检查。
 
-- forwarding Service 可以调用 inspection 的公开 Service 生成巡检报告。
-- console Controller 通过接口调用 forwarding Service、monitoring Service 和 inspection Model。
-- monitoring 与 inspection 不允许依赖 console。
-- App 之间优先传递公开 Model，不传递 `http.Request`、页面表单或数据库行对象。
+## 功能放置
 
-## 新增功能放置规则
-
-- 新增告警接收或投递能力：放到 `apps/forwarding`。
-- 新增控制台页面或 API：Controller 放到 `apps/console/controller_*`，DTO 放到 `model_*`。
-- 新增中间件模板、监控组件、规则或发布逻辑：放到 `apps/monitoring` 对应层文件。
-- 新增巡检指标或报告章节：采集放到 `apps/inspection/service_*`，展示放到 `view_*`。
-- 只有两个以上 App 都需要的稳定能力，才允许提升到 `internal` 公共层。
+- 新增 HTTP 接口：放入对应 App 的 `api/`。
+- 新增业务模型、接口或纯领域规则：放入 App 根包。
+- 新增数据库、Kubernetes、第三方服务或业务实现：放入 App 的 `impl/`。
+- 新增 Vue 页面：放入 `frontend/src/apps/<app>/views/`。
+- 只有多个 App 稳定共用的能力，才提升到 `internal/config`、`runtimecfg`、`storage` 等公共包。
 
 ## 验证命令
 

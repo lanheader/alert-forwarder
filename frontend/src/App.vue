@@ -1,5 +1,7 @@
 <template>
-  <div class="console-shell">
+  <router-view v-if="isPublicPage" />
+
+  <div v-else class="console-shell">
     <aside class="console-sidebar">
       <div class="console-brand">
         <small>Alert Forwarder</small>
@@ -64,6 +66,7 @@ import { ElMessage } from 'element-plus'
 import { apiGet, apiPost } from './api/client'
 
 const route = useRoute()
+const isPublicPage = computed(() => route.meta?.public === true)
 const loggingOut = ref(false)
 const session = reactive({
   ready: false,
@@ -121,6 +124,9 @@ async function logout() {
 }
 
 onMounted(async () => {
+  if (isPublicPage.value) {
+    return
+  }
   try {
     await loadSession()
   } catch (error) {

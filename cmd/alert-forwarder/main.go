@@ -12,9 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"alert-forwarder/internal/apps/forwarding/controller"
-	"alert-forwarder/internal/apps/forwarding/service"
+	consoleimpl "alert-forwarder/internal/apps/console/impl"
+	controller "alert-forwarder/internal/apps/forwarding/api"
+	service "alert-forwarder/internal/apps/forwarding/impl"
 	"alert-forwarder/internal/apps/monitoring"
+	monitoringimpl "alert-forwarder/internal/apps/monitoring/impl"
 	"alert-forwarder/internal/config"
 	"alert-forwarder/internal/logging"
 	"alert-forwarder/internal/metrics"
@@ -44,7 +46,7 @@ func main() {
 		}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		if err := monitoring.RunConfigSync(ctx, monitoring.SyncOptions{
+		if err := monitoringimpl.RunConfigSync(ctx, monitoring.SyncOptions{
 			Component: *syncComponent, Directory: *syncDirectory, BaseURL: *syncURL,
 			TokenFile: *syncTokenFile, ReloadURL: *syncReloadURL, Interval: interval, Once: *syncOnce,
 		}); err != nil && !errors.Is(err, context.Canceled) {
@@ -92,7 +94,7 @@ func main() {
 	startHistoryCleanupLoop(logger, appService, time.Hour)
 	probeContext, stopProbes := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopProbes()
-	monitoring.NewMiddlewareProber(
+	monitoringimpl.NewMiddlewareProber(
 		registry,
 		func() monitoring.KubernetesAccess {
 			settings := appService.CurrentRuntimeSettings().Inspect.Kubernetes
@@ -104,14 +106,18 @@ func main() {
 				Timeout:            settings.Timeout,
 			}
 		},
-		monitoring.WithProbeLogger(logger),
+		monitoringimpl.WithProbeLogger(logger),
 	).Start(probeContext)
+	monitoringService := monitoringimpl.NewController(cfg.Storage.SQLitePath)
+	historyRepository := consoleimpl.NewHistoryRepository(cfg.Storage.SQLitePath)
 
 	opts := []controller.Option{
 		controller.WithMetrics(registry),
 		controller.WithVersion(version),
 		controller.WithConfigPath(*configPath),
 		controller.WithLogger(logger),
+		controller.WithMonitoringController(monitoringService),
+		controller.WithConsoleHistory(historyRepository),
 	}
 	if cfg.Web.Enabled {
 		opts = append(opts, controller.WithSessionManager(webauth.NewSessionManager(cfg.Web.SessionSecret)))

@@ -11,13 +11,33 @@ import (
 	"testing"
 )
 
-func TestServiceLayersDoNotImportControllers(t *testing.T) {
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot resolve architecture test path")
-	}
-	appsRoot := filepath.Dir(filename)
+var appNames = []string{"forwarding", "console", "monitoring", "inspection"}
 
+func TestAppsUseRootAPIImplLayout(t *testing.T) {
+	appsRoot := resolveAppsRoot(t)
+	for _, appName := range appNames {
+		for _, layer := range []string{"api", "impl"} {
+			path := filepath.Join(appsRoot, appName, layer)
+			entries, err := os.ReadDir(path)
+			if err != nil {
+				t.Errorf("%s app must contain %s/: %v", appName, layer, err)
+				continue
+			}
+			if !containsGoFile(entries) {
+				t.Errorf("%s/%s must contain Go implementation files", appName, layer)
+			}
+		}
+
+		for _, legacy := range []string{"controller", "service", "model", "repository", "view", "renderer"} {
+			if _, err := os.Stat(filepath.Join(appsRoot, appName, legacy)); err == nil {
+				t.Errorf("%s app still contains legacy top-level layer %s/", appName, legacy)
+			}
+		}
+	}
+}
+
+func TestAppDependenciesFollowContractDirection(t *testing.T) {
+	appsRoot := resolveAppsRoot(t)
 	err := filepath.Walk(appsRoot, func(path string, info os.FileInfo, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -25,10 +45,11 @@ func TestServiceLayersDoNotImportControllers(t *testing.T) {
 		if info.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		if !isServiceLayerFile(appsRoot, path) {
+
+		appName, layer, ok := appLayer(appsRoot, path)
+		if !ok {
 			return nil
 		}
-
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
@@ -38,8 +59,20 @@ func TestServiceLayersDoNotImportControllers(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if strings.Contains(importPath, "/controller") || strings.Contains(importPath, "/apps/console") {
-				t.Errorf("service layer %s must not import controller layer %s", relativePath(appsRoot, path), importPath)
+			ownApp := "/internal/apps/" + appName + "/"
+			switch layer {
+			case "api":
+				if strings.Contains(importPath, ownApp+"impl") {
+					t.Errorf("api layer %s must depend on the %s root contract, not impl: %s", relativePath(appsRoot, path), appName, importPath)
+				}
+			case "impl":
+				if strings.Contains(importPath, ownApp+"api") {
+					t.Errorf("impl layer %s must not import api: %s", relativePath(appsRoot, path), importPath)
+				}
+			case "root":
+				if strings.Contains(importPath, ownApp+"api") || strings.Contains(importPath, ownApp+"impl") {
+					t.Errorf("app root %s must not import its api or impl: %s", relativePath(appsRoot, path), importPath)
+				}
 			}
 		}
 		return nil
@@ -49,15 +82,42 @@ func TestServiceLayersDoNotImportControllers(t *testing.T) {
 	}
 }
 
-func isServiceLayerFile(appsRoot, path string) bool {
-	relative := relativePath(appsRoot, path)
-	parts := strings.Split(filepath.ToSlash(relative), "/")
-	for _, part := range parts[:len(parts)-1] {
-		if part == "service" {
+func resolveAppsRoot(t *testing.T) string {
+	t.Helper()
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot resolve architecture test path")
+	}
+	return filepath.Dir(filename)
+}
+
+func containsGoFile(entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") && !strings.HasSuffix(entry.Name(), "_test.go") {
 			return true
 		}
 	}
-	return strings.HasPrefix(filepath.Base(path), "service")
+	return false
+}
+
+func appLayer(root, path string) (string, string, bool) {
+	parts := strings.Split(relativePath(root, path), "/")
+	if len(parts) < 2 || !contains(appNames, parts[0]) {
+		return "", "", false
+	}
+	if len(parts) >= 3 && (parts[1] == "api" || parts[1] == "impl") {
+		return parts[0], parts[1], true
+	}
+	return parts[0], "root", true
+}
+
+func contains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func relativePath(root, path string) string {

@@ -387,6 +387,41 @@ func TestRenderSelectedManifestContainsOnlyRequestedBuiltInApplication(t *testin
 	}
 }
 
+func TestRenderSelectedRedisManifestDoesNotContainEnabledApollo(t *testing.T) {
+	config := DefaultConfig()
+	catalog := DefaultApplicationCatalog()
+	redis := catalog["redis"]
+	redis.Enabled = true
+	redis.Values["password"] = "test-password"
+	apollo := catalog["apollo"]
+	apollo.Enabled = true
+	config.Stack.Applications = map[string]ApplicationSpec{
+		"redis":  redis,
+		"apollo": apollo,
+	}
+
+	manifest, err := RenderSelectedManifest(config, InstallSelection{Applications: []string{"redis"}})
+	if err != nil {
+		t.Fatalf("RenderSelectedManifest returned error: %v", err)
+	}
+	documents, err := parseResourceDocuments(manifest)
+	if err != nil {
+		t.Fatalf("selected Redis manifest is invalid: %v", err)
+	}
+	redisResources := 0
+	for _, document := range documents {
+		if document.Name == "apollo" || document.Name == "apollo-service" {
+			t.Fatalf("selected Redis manifest contains unrelated Apollo resource: %s/%s", document.Kind, document.Name)
+		}
+		if document.Name == "redis" || document.Name == "redis-headless" {
+			redisResources++
+		}
+	}
+	if redisResources != 3 {
+		t.Fatalf("expected three Redis resources, got %d: %s", redisResources, manifest)
+	}
+}
+
 func TestCustomApplicationManifestReplacesGeneratedResources(t *testing.T) {
 	config := DefaultConfig()
 	config.Stack.Manifests = map[string]string{

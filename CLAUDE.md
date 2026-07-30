@@ -138,6 +138,8 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
 - `ApplicationSpec` + `ApplicationParameter` support a parameterized application catalog and imported YAML manifests.
 - `application_editor.go` is the parameter extraction path for user-imported YAML.
 - `resource_manifest.go` in the monitoring root package is the single source of truth for Kubernetes resource mapping and YAML parsing; `impl` only performs Kubernetes API operations.
+- Install/update requests must target an explicit module/application selection. Legacy requests without selection may infer only newly-enabled items from persisted state and must never fall back to applying the whole stack.
+- Existing Deployment, StatefulSet, and DaemonSet updates preserve live immutable selectors; StatefulSets also preserve service and volume-template identity before server-side apply.
 
 ## Inspection reports (`internal/apps/inspection`)
 

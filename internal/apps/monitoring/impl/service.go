@@ -99,6 +99,11 @@ func (c *Controller) Activate(ctx context.Context, config Config, username, summ
 }
 
 func (c *Controller) Install(ctx context.Context, config Config, access KubernetesAccess, username string, selection InstallSelection) (Revision, Deployment, []ResourceResult, error) {
+	resolvedSelection, err := c.resolveInstallSelection(ctx, config, selection)
+	if err != nil {
+		return Revision{}, Deployment{}, nil, err
+	}
+	selection = resolvedSelection
 	preview, err := c.Preview(ctx, config)
 	if err != nil {
 		return Revision{}, Deployment{}, nil, err
@@ -136,6 +141,68 @@ func (c *Controller) Install(ctx context.Context, config Config, access Kubernet
 	}
 	deployment, results, err := c.Deploy(ctx, revision.ID, access, username, false)
 	return revision, deployment, results, err
+}
+
+func (c *Controller) resolveInstallSelection(ctx context.Context, config Config, selection InstallSelection) (InstallSelection, error) {
+	selection.Applications = cleanStrings(selection.Applications)
+	selection.Modules = cleanStrings(selection.Modules)
+	if !selection.Empty() {
+		return selection, nil
+	}
+	if c == nil || c.store == nil {
+		return InstallSelection{}, fmt.Errorf("%w: 监控配置控制器未初始化", ErrInstallSelectionRequired)
+	}
+
+	state, err := c.store.Load(ctx)
+	if err != nil {
+		return InstallSelection{}, fmt.Errorf("%w: 无法读取当前配置: %v", ErrInstallSelectionRequired, err)
+	}
+	incoming := NormalizeConfig(config)
+	current := NormalizeConfig(state.Config)
+	for key, application := range incoming.Stack.Applications {
+		if !application.Enabled {
+			continue
+		}
+		if existing, ok := current.Stack.Applications[key]; !ok || !existing.Enabled {
+			selection.Applications = append(selection.Applications, key)
+		}
+	}
+	for _, module := range changedModuleKeys(current.Stack.Modules, incoming.Stack.Modules) {
+		selection.Modules = append(selection.Modules, module)
+	}
+	selection.Applications = cleanStrings(selection.Applications)
+	selection.Modules = cleanStrings(selection.Modules)
+	if selection.Empty() {
+		return InstallSelection{}, fmt.Errorf("%w: 请选择要安装或更新的应用；当前请求没有明确选择，也没有可推断的新启用应用，请刷新页面后重试", ErrInstallSelectionRequired)
+	}
+	return selection, nil
+}
+
+func changedModuleKeys(current, incoming ModuleSpec) []string {
+	modules := []struct {
+		key      string
+		current  bool
+		incoming bool
+	}{
+		{key: "victoria_metrics", current: current.VictoriaMetrics, incoming: incoming.VictoriaMetrics},
+		{key: "vmagent", current: current.VMAgent, incoming: incoming.VMAgent},
+		{key: "vmalert", current: current.VMAlert, incoming: incoming.VMAlert},
+		{key: "alertmanager", current: current.Alertmanager, incoming: incoming.Alertmanager},
+		{key: "kube_state_metrics", current: current.KubeStateMetrics, incoming: incoming.KubeStateMetrics},
+		{key: "node_exporter", current: current.NodeExporter, incoming: incoming.NodeExporter},
+		{key: "redis_exporter", current: current.RedisExporter, incoming: incoming.RedisExporter},
+		{key: "grafana", current: current.Grafana, incoming: incoming.Grafana},
+		{key: "loki", current: current.Loki, incoming: incoming.Loki},
+		{key: "alloy", current: current.Alloy, incoming: incoming.Alloy},
+		{key: "metrics_server", current: current.MetricsServer, incoming: incoming.MetricsServer},
+	}
+	result := make([]string, 0, len(modules))
+	for _, module := range modules {
+		if module.incoming && !module.current {
+			result = append(result, module.key)
+		}
+	}
+	return result
 }
 
 func sanitizeConfigForInstallPersistence(config Config, selection InstallSelection) Config {

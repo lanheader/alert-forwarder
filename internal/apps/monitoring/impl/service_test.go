@@ -90,3 +90,40 @@ func TestSanitizeConfigForInstallPersistenceClearsBuiltInApplicationEnabled(t *t
 		t.Fatal("expected built-in application enabled flag to be cleared before persistence")
 	}
 }
+
+func TestInstallRejectsEmptySelection(t *testing.T) {
+	controller := NewController(filepath.Join(t.TempDir(), "monitoring.db"))
+	_, _, _, err := controller.Install(context.Background(), DefaultConfig(), KubernetesAccess{}, "tester", InstallSelection{})
+	if !errors.Is(err, ErrInstallSelectionRequired) || !strings.Contains(err.Error(), "请选择要安装或更新的应用") {
+		t.Fatalf("expected empty selection error, got %v", err)
+	}
+}
+
+func TestResolveInstallSelectionInfersOnlyNewlyEnabledRedis(t *testing.T) {
+	ctx := context.Background()
+	controller := NewController(filepath.Join(t.TempDir(), "monitoring.db"))
+	state, err := controller.State(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := state.Config
+	apollo := current.Stack.Applications["apollo"]
+	apollo.Enabled = true
+	apollo.Values["db_password"] = "test-password"
+	current.Stack.Applications["apollo"] = apollo
+	if _, err := controller.SaveDraft(ctx, current, "tester"); err != nil {
+		t.Fatal(err)
+	}
+
+	incoming := NormalizeConfig(current)
+	redis := incoming.Stack.Applications["redis"]
+	redis.Enabled = true
+	incoming.Stack.Applications["redis"] = redis
+	selection, err := controller.resolveInstallSelection(ctx, incoming, InstallSelection{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection.Modules) != 0 || len(selection.Applications) != 1 || selection.Applications[0] != "redis" {
+		t.Fatalf("expected only Redis to be inferred, got %#v", selection)
+	}
+}

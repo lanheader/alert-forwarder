@@ -281,6 +281,11 @@ func (c *KubernetesClient) applyDocument(ctx context.Context, document resourceD
 			return err
 		}
 	}
+	prepared, err := c.prepareWorkloadDocument(ctx, path, document)
+	if err != nil {
+		return err
+	}
+	document = prepared
 	query := url.Values{"fieldManager": []string{"alert-forwarder"}, "force": []string{"true"}}
 	if dryRun {
 		query.Set("dryRun", "All")

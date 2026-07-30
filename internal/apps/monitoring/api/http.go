@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -438,6 +439,10 @@ func (h *Handler) handleAPIMonitoringInstall(w http.ResponseWriter, r *http.Requ
 		r.Context(), req.Config, h.monitoringKubernetesAccess(), h.username(r.Context()), req.Selection,
 	)
 	if err != nil {
+		if errors.Is(err, monitoring.ErrInstallSelectionRequired) {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error": err.Error(), "revision": revision, "deployment": deployment, "resources": resources,
 		})

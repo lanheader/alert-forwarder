@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestPreflightChecksNamespaceAndNamedClusterResources(t *testing.T) {
@@ -146,6 +148,160 @@ metadata:
 	}
 	if count != 1 || !strings.Contains(removed, "name: grafana") || strings.Contains(removed, "name: vmagent") {
 		t.Fatalf("unexpected removed resources: count=%d yaml=%s", count, removed)
+	}
+}
+
+func TestApplyPreservesExistingDeploymentSelector(t *testing.T) {
+	var patched map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{
+  "apiVersion":"apps/v1",
+  "kind":"Deployment",
+  "metadata":{"name":"apollo","namespace":"project-jitu-uat"},
+  "spec":{
+    "selector":{"matchLabels":{"name":"apollo"}},
+    "template":{"metadata":{"labels":{"name":"apollo"}}}
+  }
+}`))
+		case http.MethodPatch:
+			if r.URL.Query().Get("dryRun") != "All" {
+				t.Fatalf("expected server dry-run, got query %s", r.URL.RawQuery)
+			}
+			if err := yaml.NewDecoder(r.Body).Decode(&patched); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewKubernetesClient(KubernetesAccess{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apollo
+  namespace: project-jitu-uat
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: apollo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: apollo
+    spec:
+      containers:
+        - name: apollo
+          image: example/apollo:latest
+`
+	if _, err := client.Apply(context.Background(), manifest, true); err != nil {
+		t.Fatalf("Apply returned error: %v", err)
+	}
+
+	spec, _ := nestedObject(patched, "spec")
+	selector, _ := nestedObject(spec, "selector")
+	matchLabels, _ := nestedObject(selector, "matchLabels")
+	if matchLabels["name"] != "apollo" || matchLabels["app.kubernetes.io/name"] != nil {
+		t.Fatalf("existing deployment selector was not preserved: %#v", matchLabels)
+	}
+	template, _ := nestedObject(spec, "template")
+	metadata, _ := nestedObject(template, "metadata")
+	labels, _ := nestedObject(metadata, "labels")
+	if labels["name"] != "apollo" || labels["app.kubernetes.io/name"] != "apollo" {
+		t.Fatalf("pod labels do not satisfy old and new labels: %#v", labels)
+	}
+}
+
+func TestApplyPreservesExistingStatefulSetImmutableFields(t *testing.T) {
+	var patched map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{
+  "apiVersion":"apps/v1",
+  "kind":"StatefulSet",
+  "metadata":{"name":"redis","namespace":"project-jitu-uat"},
+  "spec":{
+    "serviceName":"legacy-redis-headless",
+    "podManagementPolicy":"Parallel",
+    "selector":{"matchLabels":{"app":"redis"}},
+    "template":{"metadata":{"labels":{"app":"redis"}}},
+    "volumeClaimTemplates":[{"metadata":{"name":"data"},"spec":{"resources":{"requests":{"storage":"10Gi"}}}}]
+  }
+}`))
+		case http.MethodPatch:
+			if err := yaml.NewDecoder(r.Body).Decode(&patched); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewKubernetesClient(KubernetesAccess{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := `apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: project-jitu-uat
+spec:
+  serviceName: redis-headless
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+    spec:
+      containers:
+        - name: redis
+          image: example/redis:latest
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        resources:
+          requests:
+            storage: 20Gi
+`
+	if _, err := client.Apply(context.Background(), manifest, true); err != nil {
+		t.Fatalf("Apply returned error: %v", err)
+	}
+
+	spec, _ := nestedObject(patched, "spec")
+	if spec["serviceName"] != "legacy-redis-headless" || spec["podManagementPolicy"] != "Parallel" {
+		t.Fatalf("statefulset immutable fields were not preserved: %#v", spec)
+	}
+	selector, _ := nestedObject(spec, "selector")
+	matchLabels, _ := nestedObject(selector, "matchLabels")
+	if matchLabels["app"] != "redis" {
+		t.Fatalf("statefulset selector was not preserved: %#v", matchLabels)
+	}
+	claims, ok := spec["volumeClaimTemplates"].([]any)
+	if !ok || len(claims) != 1 {
+		t.Fatalf("statefulset volume claim templates were not preserved: %#v", spec["volumeClaimTemplates"])
+	}
+	claim, _ := claims[0].(map[string]any)
+	claimSpec, _ := nestedObject(claim, "spec")
+	resources, _ := nestedObject(claimSpec, "resources")
+	requests, _ := nestedObject(resources, "requests")
+	if requests["storage"] != "10Gi" {
+		t.Fatalf("existing volume request was not preserved: %#v", requests)
 	}
 }
 

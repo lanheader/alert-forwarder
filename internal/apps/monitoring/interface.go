@@ -13,6 +13,7 @@ const AppName = "monitoring"
 
 var ErrInvalidSyncToken = errors.New("invalid monitoring sync token")
 var ErrDiscoveryJobNotFound = errors.New("dynamic discovery job not found")
+var ErrInstallSelectionRequired = errors.New("install selection is required")
 
 type Preview struct {
 	Config Config `json:"config"`

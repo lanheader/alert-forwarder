@@ -1,6 +1,9 @@
 package monitoring
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	ModeForm = "form"
@@ -287,6 +290,17 @@ type Bundle struct {
 type InstallSelection struct {
 	Applications []string `json:"applications,omitempty"`
 	Modules      []string `json:"modules,omitempty"`
+}
+
+func (s InstallSelection) Empty() bool {
+	for _, values := range [][]string{s.Applications, s.Modules} {
+		for _, value := range values {
+			if strings.TrimSpace(value) != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type Revision struct {

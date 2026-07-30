@@ -70,6 +70,7 @@ var isLegacyStaticRedisExporterJob = monitoringmodel.IsLegacyStaticRedisExporter
 var seededApplicationCatalog = monitoringmodel.SeededApplicationCatalog
 var ErrInvalidSyncToken = monitoringmodel.ErrInvalidSyncToken
 var ErrDiscoveryJobNotFound = monitoringmodel.ErrDiscoveryJobNotFound
+var ErrInstallSelectionRequired = monitoringmodel.ErrInstallSelectionRequired
 var parseResourceDocuments = monitoringmodel.ParseResourceDocuments
 var removedResourceYAML = monitoringmodel.RemovedResourceYAML
 var lookupResourceMapping = monitoringmodel.LookupResourceMapping

@@ -33,7 +33,7 @@
 - `monitoring`：监控栈、应用商店、采集任务、告警规则和 Kubernetes 发布。
 - `inspection`：Kubernetes、VictoriaMetrics、Loki 巡检与报告渲染。
 
-控制台页面已统一由 Vue 提供，Go 后端不再维护服务端 HTML View。详细目录和依赖规则见 [多 App 架构说明](docs/架构说明-MVC多App.md)。
+控制台页面已统一由 Vue 提供，Go 后端不再维护服务端 HTML View。详细目录和依赖规则见 [多 App 架构说明](docs/架构说明-MVC多App.md)，当前文件规模、热点和后续拆分边界见 [代码分布与深层优化](docs/代码分布与深层优化.md)。
 
 ## 接口与页面
 

@@ -11,6 +11,7 @@ import (
 
 	model "alert-forwarder/internal/apps/forwarding"
 	"alert-forwarder/internal/apps/monitoring"
+	"alert-forwarder/internal/httpjson"
 	"alert-forwarder/internal/logging"
 )
 
@@ -205,11 +206,7 @@ func (s *server) handleMonitoringHTTPDiscovery(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, groups)
 }
 
-func writeJSON(w http.ResponseWriter, statusCode int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	_ = json.NewEncoder(w).Encode(payload)
-}
+var writeJSON = httpjson.Write
 
 func decodeAlertmanagerWebhook(w http.ResponseWriter, r *http.Request) (model.AlertmanagerWebhook, error) {
 	limitedBody := http.MaxBytesReader(w, r.Body, maxAlertmanagerWebhookBodyBytes)
@@ -226,6 +223,9 @@ func decodeAlertmanagerWebhook(w http.ResponseWriter, r *http.Request) (model.Al
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		http.Error(w, "invalid json", http.StatusBadRequest)
+		if err == nil {
+			return model.AlertmanagerWebhook{}, errors.New("request body must contain a single JSON value")
+		}
 		return model.AlertmanagerWebhook{}, err
 	}
 

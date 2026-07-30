@@ -122,6 +122,7 @@ The Vue SPA is the only Web View. `templates/embed.go` now embeds only the email
 
 - `internal/webauth`: bcrypt password check + signed cookie sessions (`SessionManager` keyed off `web.session_secret`).
 - `internal/apps/console/api` registers `/api/web/*` JSON endpoints. State-changing endpoints require a CSRF token in addition to the session cookie.
+- `internal/httpjson` is the shared JSON decode/response/error layer. Do not duplicate these helpers inside an app API package.
 - Vue 3 (`frontend/`) owns login and all console pages; `vite build` outputs to `frontend/dist`, served by nginx under `/ui/`.
 
 ## Monitoring control plane (`internal/apps/monitoring`)
@@ -136,6 +137,7 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
   - standard/custom applications controlled by `Stack.Applications`
 - `ApplicationSpec` + `ApplicationParameter` support a parameterized application catalog and imported YAML manifests.
 - `application_editor.go` is the parameter extraction path for user-imported YAML.
+- `resource_manifest.go` in the monitoring root package is the single source of truth for Kubernetes resource mapping and YAML parsing; `impl` only performs Kubernetes API operations.
 
 ## Inspection reports (`internal/apps/inspection`)
 
@@ -156,6 +158,7 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
 - Default web credentials (`admin` / `change-me`) are demo-only; production must set `web.admin_password_hash` (bcrypt), `web.session_secret`, `storage.sqlite_path`.
 - The frontend build artifact `frontend/dist` is part of the container/runtime contract. After frontend changes, rebuild it before Docker packaging.
 - The project now maintains both `AGENTS.md` and `CLAUDE.md`. When making large architectural or deployment-flow changes, update **both** files.
+- Production Go files under `internal/apps` have a 1300-line architecture-test budget. Split by responsibility inside the same app/package instead of adding empty layers. See `docs/代码分布与深层优化.md` for the current hotspots and boundaries.
 
 ## Deployment environment conventions
 

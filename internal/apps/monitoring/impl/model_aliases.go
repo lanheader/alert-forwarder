@@ -47,6 +47,9 @@ type PrometheusAccess = monitoringmodel.PrometheusAccess
 type PromQLCheck = monitoringmodel.PromQLCheck
 type MetricsQLSuggestions = monitoringmodel.MetricsQLSuggestions
 type SyncOptions = monitoringmodel.SyncOptions
+type ResourceDocument = monitoringmodel.ResourceDocument
+type resourceDocument = monitoringmodel.ResourceDocument
+type resourceMapping = monitoringmodel.ResourceMapping
 
 var DefaultConfig = monitoringmodel.DefaultConfig
 var NormalizeConfig = monitoringmodel.NormalizeConfig
@@ -67,3 +70,6 @@ var isLegacyStaticRedisExporterJob = monitoringmodel.IsLegacyStaticRedisExporter
 var seededApplicationCatalog = monitoringmodel.SeededApplicationCatalog
 var ErrInvalidSyncToken = monitoringmodel.ErrInvalidSyncToken
 var ErrDiscoveryJobNotFound = monitoringmodel.ErrDiscoveryJobNotFound
+var parseResourceDocuments = monitoringmodel.ParseResourceDocuments
+var removedResourceYAML = monitoringmodel.RemovedResourceYAML
+var lookupResourceMapping = monitoringmodel.LookupResourceMapping

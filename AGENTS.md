@@ -63,9 +63,12 @@
 - `internal/apps/monitoring`：监控配置、应用目录和清单领域规则；`api/` 提供管理接口，`impl/` 负责数据库、Kubernetes 和同步。
 - `internal/apps/inspection`：巡检模型与报告输出；`api/` 负责导出，`impl/` 负责数据采集。
 - App 根包不得依赖自身 `api`/`impl`；`api` 不得依赖自身 `impl`；具体实现统一由 `cmd/alert-forwarder` 组装。
+- Kubernetes 清单类型映射与解析以 `internal/apps/monitoring/resource_manifest.go` 为唯一实现，`impl` 只负责 API 操作。
+- 后端 App 的生产 Go 文件以 1300 行为上限；超过时按职责在同一 App/package 内拆分，不要新增空壳层级。
 - `internal/config`：启动配置加载与校验
 - `internal/runtimecfg`：运行时配置快照、持久化与热生效
 - `internal/storage`：跨 App 共用的 SQLite 基础仓储
+- `internal/httpjson`：跨 App 共用的 JSON 请求解码、响应和错误结构；禁止各 API 重复实现。
 - `frontend/src/apps`：按 console、monitoring、inspection 划分的 SPA View
 - Vue 是唯一 Web View；禁止恢复 `templates/web` 或 Go 服务端页面渲染。
 - `frontend/src/components`：跨 App 共享组件
@@ -114,6 +117,7 @@
 - 消息模板只允许 Jinja2 风格；不要恢复旧 `${...}` 语法。
 - 涉及告警渲染或投递错误时，注意走 `redact` / `sanitizeDeliveryError` 思路，避免凭据泄漏。
 - Docker 镜像依赖 `frontend/dist`；改前端后别忘了重新构建静态资源。
+- 当前代码分布、已拆分热点和下一阶段边界见 `docs/代码分布与深层优化.md`。
 
 ## 测试与风格
 

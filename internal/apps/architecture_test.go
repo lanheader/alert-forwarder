@@ -1,6 +1,7 @@
 package apps_test
 
 import (
+	"bufio"
 	"go/parser"
 	"go/token"
 	"os"
@@ -12,6 +13,8 @@ import (
 )
 
 var appNames = []string{"forwarding", "console", "monitoring", "inspection"}
+
+const maxProductionFileLines = 1300
 
 func TestAppsUseRootAPIImplLayout(t *testing.T) {
 	appsRoot := resolveAppsRoot(t)
@@ -79,6 +82,44 @@ func TestAppDependenciesFollowContractDirection(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("scan app architecture: %v", err)
+	}
+}
+
+func TestAppProductionFilesStayWithinLineBudget(t *testing.T) {
+	appsRoot := resolveAppsRoot(t)
+	err := filepath.Walk(appsRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+
+		lineCount := 0
+		scanner := bufio.NewScanner(file)
+		for scanner.Scan() {
+			lineCount++
+		}
+		scanErr := scanner.Err()
+		closeErr := file.Close()
+		if scanErr != nil {
+			return scanErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if lineCount > maxProductionFileLines {
+			t.Errorf("%s has %d lines; split it by responsibility within the same app package (limit %d)", relativePath(appsRoot, path), lineCount, maxProductionFileLines)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("scan app file sizes: %v", err)
 	}
 }
 

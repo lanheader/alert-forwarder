@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"alert-forwarder/internal/kubeaccess"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -113,6 +115,7 @@ type InspectConfig struct {
 }
 
 type InspectDataSourceConfig struct {
+	ConnectionMode     string `yaml:"connection_mode,omitempty"`
 	URL                string `yaml:"url"`
 	Timeout            string `yaml:"timeout"`
 	BearerToken        string `yaml:"bearer_token"`
@@ -275,6 +278,13 @@ func validateInspectConfig(inspect InspectConfig) error {
 	}
 	if err := validateDuration("inspect.kubernetes.timeout", inspect.Kubernetes.Timeout); err != nil {
 		return err
+	}
+	kubernetesMode := kubeaccess.NormalizeMode(inspect.Kubernetes.ConnectionMode, inspect.Kubernetes.URL)
+	if err := kubeaccess.ValidateMode(kubernetesMode); err != nil {
+		return fmt.Errorf("inspect.kubernetes.connection_mode: %w", err)
+	}
+	if kubernetesMode == kubeaccess.ModeConfigured && strings.TrimSpace(inspect.Kubernetes.URL) == "" {
+		return fmt.Errorf("inspect.kubernetes.url is required when connection_mode is %q", kubeaccess.ModeConfigured)
 	}
 	if err := validateDuration("inspect.loki.timeout", inspect.Loki.Timeout); err != nil {
 		return err

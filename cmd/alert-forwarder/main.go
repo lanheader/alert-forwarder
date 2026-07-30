@@ -99,6 +99,7 @@ func main() {
 		func() monitoring.KubernetesAccess {
 			settings := appService.CurrentRuntimeSettings().Inspect.Kubernetes
 			return monitoring.KubernetesAccess{
+				ConnectionMode:    settings.ConnectionMode,
 				URL:                settings.URL,
 				BearerToken:        settings.BearerToken,
 				CAFile:             settings.CAFile,

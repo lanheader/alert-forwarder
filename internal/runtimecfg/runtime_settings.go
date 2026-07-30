@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"alert-forwarder/internal/config"
+	"alert-forwarder/internal/kubeaccess"
 )
 
 const (
@@ -155,6 +156,7 @@ type InspectSettings struct {
 }
 
 type InspectEndpointSettings struct {
+	ConnectionMode     string `json:"connection_mode,omitempty"`
 	URL                string `json:"url"`
 	Timeout            string `json:"timeout"`
 	BearerToken        string `json:"bearer_token"`
@@ -241,7 +243,10 @@ func DefaultRuntimeSettings(cfg *config.Config) RuntimeSettings {
 			MiddlewareApps:     nil,
 			Prometheus:         InspectEndpointSettings{Timeout: "5s"},
 			Loki:               InspectEndpointSettings{Timeout: "5s"},
-			Kubernetes:         InspectEndpointSettings{Timeout: "5s"},
+			Kubernetes: InspectEndpointSettings{
+				ConnectionMode: kubeaccess.ModeInCluster,
+				Timeout:        "5s",
+			},
 		},
 		AlertFilters: AlertFilterSettings{
 			Enabled:            false,
@@ -286,6 +291,7 @@ func DefaultRuntimeSettings(cfg *config.Config) RuntimeSettings {
 				CAFile:             cfg.Inspect.Loki.CAFile,
 			},
 			Kubernetes: InspectEndpointSettings{
+				ConnectionMode:     kubeaccess.NormalizeMode(cfg.Inspect.Kubernetes.ConnectionMode, cfg.Inspect.Kubernetes.URL),
 				URL:                cfg.Inspect.Kubernetes.URL,
 				Timeout:            cfg.Inspect.Kubernetes.Timeout,
 				BearerToken:        cfg.Inspect.Kubernetes.BearerToken,
@@ -564,6 +570,15 @@ func normalizeAlertLinkSettings(settings AlertLinkSettings, defaults AlertLinkSe
 }
 
 func normalizeInspectSettings(settings InspectSettings, defaults InspectSettings) InspectSettings {
+	kubernetes := normalizeInspectEndpointSettings(settings.Kubernetes, defaults.Kubernetes)
+	mode := strings.TrimSpace(settings.Kubernetes.ConnectionMode)
+	if mode == "" && (strings.TrimSpace(settings.Kubernetes.URL) != "" || strings.TrimSpace(settings.Kubernetes.BearerToken) != "" || strings.TrimSpace(settings.Kubernetes.CAFile) != "") {
+		mode = kubeaccess.ModeConfigured
+	}
+	if mode == "" {
+		mode = defaults.Kubernetes.ConnectionMode
+	}
+	kubernetes.ConnectionMode = kubeaccess.NormalizeMode(mode, kubernetes.URL)
 	normalized := InspectSettings{
 		ClusterName:        firstNonEmpty(settings.ClusterName, defaults.ClusterName),
 		DefaultNamespace:   firstNonEmpty(settings.DefaultNamespace, defaults.DefaultNamespace),
@@ -572,7 +587,7 @@ func normalizeInspectSettings(settings InspectSettings, defaults InspectSettings
 		MiddlewareApps:     mergeStringSlices(defaults.MiddlewareApps, settings.MiddlewareApps),
 		Prometheus:         normalizeInspectEndpointSettings(settings.Prometheus, defaults.Prometheus),
 		Loki:               normalizeInspectEndpointSettings(settings.Loki, defaults.Loki),
-		Kubernetes:         normalizeInspectEndpointSettings(settings.Kubernetes, defaults.Kubernetes),
+		Kubernetes:         kubernetes,
 	}
 	if normalized.DefaultWindowHours <= 0 {
 		normalized.DefaultWindowHours = firstPositiveInt(defaults.DefaultWindowHours, 168)
@@ -582,6 +597,7 @@ func normalizeInspectSettings(settings InspectSettings, defaults InspectSettings
 
 func normalizeInspectEndpointSettings(settings InspectEndpointSettings, defaults InspectEndpointSettings) InspectEndpointSettings {
 	normalized := InspectEndpointSettings{
+		ConnectionMode:     firstNonEmpty(settings.ConnectionMode, defaults.ConnectionMode),
 		URL:                firstNonEmpty(settings.URL, defaults.URL),
 		Timeout:            firstNonEmpty(settings.Timeout, defaults.Timeout, "5s"),
 		BearerToken:        firstNonEmpty(settings.BearerToken, defaults.BearerToken),

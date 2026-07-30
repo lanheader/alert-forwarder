@@ -54,6 +54,8 @@ inspect:
     - "vsftpd"
     - "eureka"
   kubernetes:
+    # in_cluster: 使用 Alert Forwarder Pod 当前集群；configured: 使用下方连接参数。
+    connection_mode: "in_cluster"
     url: ""
     timeout: "5s"
     bearer_token: ""

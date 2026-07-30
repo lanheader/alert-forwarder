@@ -101,18 +101,15 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 		return kubernetesData{}, fmt.Errorf("config is required")
 	}
 
-	baseURL := firstNonEmpty(strings.TrimSpace(c.cfg.Inspect.Kubernetes.URL), inClusterKubernetesURL())
-	if baseURL == "" {
-		return kubernetesData{}, fmt.Errorf("kubernetes apiserver url is empty")
-	}
-	token, err := c.kubernetesBearerToken()
+	access, err := c.resolveKubernetesAccess()
 	if err != nil {
 		return kubernetesData{}, err
 	}
+	baseURL, token := access.URL, access.BearerToken
 	client, err := c.newHTTPClient(
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.Timeout, "8s"),
-		c.cfg.Inspect.Kubernetes.InsecureSkipVerify,
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.CAFile, defaultServiceAccountCAFile()),
+		access.Timeout,
+		access.InsecureSkipVerify,
+		access.CAFile,
 	)
 	if err != nil {
 		return kubernetesData{}, err
@@ -122,7 +119,7 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 	var version struct {
 		GitVersion string `json:"gitVersion"`
 	}
-	if err := queryKubernetesJSON(ctx, client, baseURL, token, "/version", &version); err != nil {
+	if err := queryKubernetesJSON(ctx, client, access.URL, access.BearerToken, "/version", &version); err != nil {
 		return kubernetesData{}, fmt.Errorf("query kubernetes version: %w", err)
 	}
 	data.ClusterChecks = append(data.ClusterChecks, CheckItem{
@@ -130,7 +127,7 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 		Summary: "Kubernetes API 可访问，版本 " + firstNonEmpty(version.GitVersion, "未知"), Source: "kubernetes",
 	})
 
-	data.Nodes = collectKubernetesNodes(ctx, client, baseURL, token)
+	data.Nodes = collectKubernetesNodes(ctx, client, access.URL, access.BearerToken)
 	readyNodes := 0
 	for _, node := range data.Nodes {
 		if node.Ready {
@@ -147,7 +144,7 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 			Phase string `json:"phase"`
 		} `json:"status"`
 	}
-	if err := queryKubernetesJSON(ctx, client, baseURL, token, "/api/v1/namespaces/"+url.PathEscape(req.Namespace), &namespace); err == nil {
+	if err := queryKubernetesJSON(ctx, client, access.URL, access.BearerToken, "/api/v1/namespaces/"+url.PathEscape(req.Namespace), &namespace); err == nil {
 		status := statusAttention
 		if strings.EqualFold(namespace.Status.Phase, "Active") {
 			status = statusHealthy

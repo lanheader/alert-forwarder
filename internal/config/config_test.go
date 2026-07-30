@@ -80,6 +80,23 @@ storage:
 	}
 }
 
+func TestConfiguredKubernetesConnectionRequiresURL(t *testing.T) {
+	_, err := loadConfigFromString(t, `
+server:
+  listen: ":8080"
+storage:
+  sqlite_path: ":memory:"
+  retention_days_default: 15
+inspect:
+  kubernetes:
+    connection_mode: configured
+    timeout: 5s
+`)
+	if err == nil || !strings.Contains(err.Error(), "inspect.kubernetes.url is required") {
+		t.Fatalf("expected configured Kubernetes URL validation error, got %v", err)
+	}
+}
+
 func TestLoadConfigWithWebAndStorageConfig(t *testing.T) {
 	t.Setenv("WEB_SESSION_SECRET", "top-secret-session")
 	const wantPasswordHash = "$2a$12$abcdefghijklmnopqrstuuJ0LYC0Ik4F1Yo0U/8SLc7cE0G2M"

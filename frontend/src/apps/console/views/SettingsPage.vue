@@ -52,9 +52,39 @@
           </el-tab-pane>
 
           <el-tab-pane label="Kubernetes" name="kubernetes">
-            <EndpointForm v-model="form.kubernetes" />
+            <div class="form-section">
+              <el-form-item label="集群连接方式" class="full-width">
+                <el-radio-group v-model="form.kubernetes.connectionMode">
+                  <el-radio-button value="in_cluster">Alert Forwarder 当前集群</el-radio-button>
+                  <el-radio-button value="configured">基础设置中的 Kubernetes 连接</el-radio-button>
+                </el-radio-group>
+                <div class="help-text">
+                  此设置统一控制应用安装/卸载、监控配置下发、集群预检、命名空间读取和巡检报告的数据来源。
+                </div>
+              </el-form-item>
+              <el-alert
+                v-if="form.kubernetes.connectionMode === 'in_cluster'"
+                title="当前使用 Alert Forwarder Pod 所在集群"
+                description="系统将使用当前 Pod 的 ServiceAccount、集群内 API 地址和 CA，下面保存的外部连接参数不会参与请求。"
+                type="info"
+                show-icon
+                :closable="false"
+              />
+              <template v-else>
+                <el-alert
+                  title="所有 Kubernetes 操作将切换到下方配置的集群"
+                  description="请确保 Token 具备应用部署、监控组件管理和巡检所需权限；连接失败时不会回退当前集群。"
+                  type="warning"
+                  show-icon
+                  :closable="false"
+                />
+                <EndpointForm v-model="form.kubernetes" />
+              </template>
+            </div>
             <div class="inline-form__actions">
-              <el-button :loading="testing.kubernetes" @click="testConnection('kubernetes')">测试 Kubernetes 连接</el-button>
+              <el-button :loading="testing.kubernetes" @click="testConnection('kubernetes')">
+                {{ form.kubernetes.connectionMode === 'in_cluster' ? '测试当前集群连接' : '测试基础设置连接' }}
+              </el-button>
             </div>
           </el-tab-pane>
 
@@ -130,6 +160,7 @@ const form = reactive({
     caFile: ''
   },
   kubernetes: {
+    connectionMode: 'in_cluster',
     url: '',
     timeout: '5s',
     bearerToken: '',
@@ -149,6 +180,7 @@ function splitLines(value) {
 
 function mapEndpoint(prefix, payload) {
   form[prefix] = {
+    connectionMode: payload?.ConnectionMode || '',
     url: payload?.URL || '',
     timeout: payload?.Timeout || '5s',
     bearerToken: payload?.BearerToken || '',
@@ -181,6 +213,7 @@ function buildPayload() {
       ca_file: form.loki.caFile
     },
     kubernetes: {
+      connection_mode: form.kubernetes.connectionMode,
       url: form.kubernetes.url,
       timeout: form.kubernetes.timeout,
       bearer_token: form.kubernetes.bearerToken,
@@ -219,6 +252,7 @@ async function loadSettingsData() {
     CAFile: payload.LokiCAFile
   })
   mapEndpoint('kubernetes', {
+    ConnectionMode: payload.KubernetesConnectionMode || 'in_cluster',
     URL: payload.KubernetesURL,
     Timeout: payload.KubernetesTimeout,
     BearerToken: payload.KubernetesBearerToken,

@@ -37,24 +37,7 @@ func NewCollector(cfg *config.Config, logger *logging.Logger) *Collector {
 }
 
 func (c *Collector) ListNamespaces(ctx context.Context) ([]string, error) {
-	var errs []string
-
-	if namespaces, err := c.listNamespacesByKubectl(ctx); err == nil && len(namespaces) > 0 {
-		return namespaces, nil
-	} else if err != nil {
-		errs = append(errs, "kubectl="+err.Error())
-	}
-
-	if namespaces, err := c.listNamespacesByKubernetesAPI(ctx); err == nil && len(namespaces) > 0 {
-		return namespaces, nil
-	} else if err != nil {
-		errs = append(errs, "kubernetes="+err.Error())
-	}
-
-	if len(errs) == 0 {
-		return nil, nil
-	}
-	return nil, fmt.Errorf(strings.Join(errs, "; "))
+	return c.listNamespacesByKubernetesAPI(ctx)
 }
 
 func (c *Collector) TestConnection(ctx context.Context, target string) (string, error) {

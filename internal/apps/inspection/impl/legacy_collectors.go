@@ -33,20 +33,16 @@ func (c *Collector) collectKubernetesLegacy(ctx context.Context, req normalizedR
 		return kubernetesData{}, fmt.Errorf("config is required")
 	}
 
-	baseURL := firstNonEmpty(strings.TrimSpace(c.cfg.Inspect.Kubernetes.URL), inClusterKubernetesURL())
-	if baseURL == "" {
-		return kubernetesData{}, fmt.Errorf("kubernetes apiserver url is empty")
-	}
-
-	token, err := c.kubernetesBearerToken()
+	access, err := c.resolveKubernetesAccess()
 	if err != nil {
 		return kubernetesData{}, err
 	}
+	baseURL, token := access.URL, access.BearerToken
 
 	client, err := c.newHTTPClient(
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.Timeout, "5s"),
-		c.cfg.Inspect.Kubernetes.InsecureSkipVerify,
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.CAFile, defaultServiceAccountCAFile()),
+		access.Timeout,
+		access.InsecureSkipVerify,
+		access.CAFile,
 	)
 	if err != nil {
 		return kubernetesData{}, err
@@ -57,7 +53,7 @@ func (c *Collector) collectKubernetesLegacy(ctx context.Context, req normalizedR
 	var versionResp struct {
 		GitVersion string `json:"gitVersion"`
 	}
-	if err := queryKubernetesJSON(ctx, client, baseURL, token, "/version", &versionResp); err == nil {
+	if err := queryKubernetesJSON(ctx, client, access.URL, access.BearerToken, "/version", &versionResp); err == nil {
 		data.ClusterChecks = append(data.ClusterChecks, CheckItem{
 			Item:    "API Server 可达性",
 			Status:  statusHealthy,

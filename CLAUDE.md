@@ -157,6 +157,7 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
 - The Docker runtime is **two processes** behind one container: nginx (serves the Vue SPA + proxies) and the Go backend on `127.0.0.1:8081` (`docker/start.sh`, `ALERT_FORWARDER_INTERNAL_LISTEN`). The `-listen` flag overrides the configured listen address.
 - `config.Load` rejects unknown YAML keys (`KnownFields(true)`). Adding a config field requires updating both the struct and any validation.
 - Secrets (Feishu webhook URLs, secrets, SMTP creds) live in runtime config / receivers, **not** `config.yaml`. `internal/redact` scrubs them from logs and error messages — route delivery errors through `sanitizeDeliveryError`.
+- Kubernetes connection source is globally controlled by `Inspect.Kubernetes.ConnectionMode`: `in_cluster` uses the Alert Forwarder pod ServiceAccount, while `configured` strictly uses the base-settings URL/token/CA. Monitoring deploys/probes, namespace discovery, and inspection must all use `internal/kubeaccess` and must not silently fall back to another cluster.
 - Default web credentials (`admin` / `change-me`) are demo-only; production must set `web.admin_password_hash` (bcrypt), `web.session_secret`, `storage.sqlite_path`.
 - The frontend build artifact `frontend/dist` is part of the container/runtime contract. After frontend changes, rebuild it before Docker packaging.
 - The project now maintains both `AGENTS.md` and `CLAUDE.md`. When making large architectural or deployment-flow changes, update **both** files.

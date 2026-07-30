@@ -27,6 +27,7 @@ type SyncBundle struct {
 }
 
 type KubernetesAccess struct {
+	ConnectionMode    string
 	URL                string
 	BearerToken        string
 	CAFile             string

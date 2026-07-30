@@ -16,11 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-const (
-	serviceAccountTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	serviceAccountCAFile    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	"alert-forwarder/internal/kubeaccess"
 )
 
 type KubernetesClient struct {
@@ -30,28 +27,20 @@ type KubernetesClient struct {
 }
 
 func NewKubernetesClient(access KubernetesAccess) (*KubernetesClient, error) {
-	baseURL := strings.TrimSuffix(strings.TrimSpace(access.URL), "/")
-	if baseURL == "" {
-		host := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST"))
-		port := firstNonEmpty(os.Getenv("KUBERNETES_SERVICE_PORT_HTTPS"), os.Getenv("KUBERNETES_SERVICE_PORT"), "443")
-		if host == "" {
-			return nil, fmt.Errorf("未配置 Kubernetes API 地址，当前进程也不在 Kubernetes 集群内")
-		}
-		baseURL = "https://" + host + ":" + port
+	resolved, err := kubeaccess.Resolve(kubeaccess.Settings{
+		ConnectionMode:     access.ConnectionMode,
+		URL:                access.URL,
+		Timeout:            access.Timeout,
+		BearerToken:        access.BearerToken,
+		InsecureSkipVerify: access.InsecureSkipVerify,
+		CAFile:             access.CAFile,
+	})
+	if err != nil {
+		return nil, err
 	}
-	if _, err := url.ParseRequestURI(baseURL); err != nil {
-		return nil, fmt.Errorf("Kubernetes API 地址无效: %w", err)
-	}
-
-	token := strings.TrimSpace(access.BearerToken)
-	if token == "" {
-		if raw, err := os.ReadFile(serviceAccountTokenFile); err == nil {
-			token = strings.TrimSpace(string(raw))
-		}
-	}
-	caFile := firstNonEmpty(access.CAFile, serviceAccountCAFile)
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: access.InsecureSkipVerify} //nolint:gosec
-	if !access.InsecureSkipVerify {
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: resolved.InsecureSkipVerify} //nolint:gosec
+	if !resolved.InsecureSkipVerify && strings.TrimSpace(resolved.CAFile) != "" {
+		caFile := resolved.CAFile
 		if raw, err := os.ReadFile(caFile); err == nil {
 			pool, err := x509.SystemCertPool()
 			if err != nil || pool == nil {
@@ -61,20 +50,20 @@ func NewKubernetesClient(access KubernetesAccess) (*KubernetesClient, error) {
 				return nil, fmt.Errorf("Kubernetes CA 文件不包含有效证书: %s", caFile)
 			}
 			tlsConfig.RootCAs = pool
-		} else if strings.TrimSpace(access.CAFile) != "" {
+		} else {
 			return nil, fmt.Errorf("读取 Kubernetes CA 文件失败: %w", err)
 		}
 	}
 
 	timeout := 15 * time.Second
-	if strings.TrimSpace(access.Timeout) != "" {
-		if parsed, err := time.ParseDuration(access.Timeout); err == nil && parsed > 0 {
+	if strings.TrimSpace(resolved.Timeout) != "" {
+		if parsed, err := time.ParseDuration(resolved.Timeout); err == nil && parsed > 0 {
 			timeout = parsed
 		}
 	}
 	return &KubernetesClient{
-		baseURL: baseURL,
-		token:   token,
+		baseURL: resolved.URL,
+		token:   resolved.BearerToken,
 		client:  &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tlsConfig}},
 	}, nil
 }

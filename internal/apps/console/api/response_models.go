@@ -394,34 +394,35 @@ type reportPageViewModel struct {
 
 type settingsPageViewModel struct {
 	pageShellViewModel
-	Notice                  noticeViewModel
-	HasNotice               bool
-	ClusterName             string
-	DefaultNamespace        string
-	NamespaceOptions        []selectOptionViewModel
-	DefaultWindowHours      int
-	MicroserviceJob         string
-	MiddlewareApps          string
-	PrometheusURL           string
-	PrometheusTimeout       string
-	PrometheusBearerToken   string
-	PrometheusCAFile        string
-	PrometheusSkipTLSVerify bool
-	LokiURL                 string
-	LokiTimeout             string
-	LokiBearerToken         string
-	LokiCAFile              string
-	LokiSkipTLSVerify       bool
-	KubernetesURL           string
-	KubernetesTimeout       string
-	KubernetesBearerToken   string
-	KubernetesCAFile        string
-	KubernetesSkipTLSVerify bool
-	AlertFilterEnabled      bool
-	AlertFilterNamespaces   string
-	AlertLinkEnabled        bool
-	AlertLinkLabel          string
-	InitialState            template.JS
+	Notice                   noticeViewModel
+	HasNotice                bool
+	ClusterName              string
+	DefaultNamespace         string
+	NamespaceOptions         []selectOptionViewModel
+	DefaultWindowHours       int
+	MicroserviceJob          string
+	MiddlewareApps           string
+	PrometheusURL            string
+	PrometheusTimeout        string
+	PrometheusBearerToken    string
+	PrometheusCAFile         string
+	PrometheusSkipTLSVerify  bool
+	LokiURL                  string
+	LokiTimeout              string
+	LokiBearerToken          string
+	LokiCAFile               string
+	LokiSkipTLSVerify        bool
+	KubernetesURL            string
+	KubernetesConnectionMode string
+	KubernetesTimeout        string
+	KubernetesBearerToken    string
+	KubernetesCAFile         string
+	KubernetesSkipTLSVerify  bool
+	AlertFilterEnabled       bool
+	AlertFilterNamespaces    string
+	AlertLinkEnabled         bool
+	AlertLinkLabel           string
+	InitialState             template.JS
 }
 
 func buildNavigation(activePath string) []navItemViewModel {

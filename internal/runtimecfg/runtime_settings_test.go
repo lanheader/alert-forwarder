@@ -8,8 +8,26 @@ import (
 	"testing"
 
 	"alert-forwarder/internal/config"
+	"alert-forwarder/internal/kubeaccess"
 	"alert-forwarder/internal/storage"
 )
+
+func TestKubernetesConnectionModeKeepsLegacyAndExplicitBehavior(t *testing.T) {
+	legacy := DefaultRuntimeSettings(&config.Config{Inspect: config.InspectConfig{
+		Kubernetes: config.InspectDataSourceConfig{URL: "https://legacy.example.com"},
+	}})
+	if legacy.Inspect.Kubernetes.ConnectionMode != kubeaccess.ModeConfigured {
+		t.Fatalf("legacy URL should select configured mode, got %q", legacy.Inspect.Kubernetes.ConnectionMode)
+	}
+
+	explicit := DefaultRuntimeSettings(nil)
+	explicit.Inspect.Kubernetes.ConnectionMode = kubeaccess.ModeInCluster
+	explicit.Inspect.Kubernetes.URL = "https://configured-but-disabled.example.com"
+	normalized := normalizeRuntimeSettings(explicit, RuntimeSettings{})
+	if normalized.Inspect.Kubernetes.ConnectionMode != kubeaccess.ModeInCluster {
+		t.Fatalf("explicit in-cluster mode was not preserved: %#v", normalized.Inspect.Kubernetes)
+	}
+}
 
 func TestDefaultRuntimeSettingsUsesConfigDefaults(t *testing.T) {
 	cfg := &config.Config{

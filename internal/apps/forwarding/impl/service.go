@@ -208,6 +208,7 @@ func mergeConfigWithRuntimeSettings(cfg *config.Config, settings runtimecfg.Runt
 	cloned.Inspect.Loki.InsecureSkipVerify = settings.Inspect.Loki.InsecureSkipVerify
 	cloned.Inspect.Loki.CAFile = settings.Inspect.Loki.CAFile
 	cloned.Inspect.Kubernetes.URL = settings.Inspect.Kubernetes.URL
+	cloned.Inspect.Kubernetes.ConnectionMode = settings.Inspect.Kubernetes.ConnectionMode
 	cloned.Inspect.Kubernetes.Timeout = settings.Inspect.Kubernetes.Timeout
 	cloned.Inspect.Kubernetes.BearerToken = settings.Inspect.Kubernetes.BearerToken
 	cloned.Inspect.Kubernetes.InsecureSkipVerify = settings.Inspect.Kubernetes.InsecureSkipVerify

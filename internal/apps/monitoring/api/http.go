@@ -557,6 +557,7 @@ func (h *Handler) verifyMonitoringWrite(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) monitoringKubernetesAccess() monitoring.KubernetesAccess {
 	settings := h.service.CurrentRuntimeSettings().Inspect.Kubernetes
 	return monitoring.KubernetesAccess{
+		ConnectionMode: settings.ConnectionMode,
 		URL: settings.URL, BearerToken: settings.BearerToken, CAFile: settings.CAFile,
 		InsecureSkipVerify: settings.InsecureSkipVerify, Timeout: settings.Timeout,
 	}

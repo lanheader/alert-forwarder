@@ -116,6 +116,7 @@
   - `internal/runtimecfg`
   - SQLite 存储键
   - Web API / 页面绑定
+- Kubernetes 连接来源由基础设置 `Inspect.Kubernetes.ConnectionMode` 统一控制：`in_cluster` 使用 Alert Forwarder 当前 Pod 的 ServiceAccount，`configured` 使用基础设置 URL/Token/CA。应用部署、监控预检/探测、命名空间列表和巡检禁止自行回退到其他连接。
 - 消息模板只允许 Jinja2 风格；不要恢复旧 `${...}` 语法。
 - 涉及告警渲染或投递错误时，注意走 `redact` / `sanitizeDeliveryError` 思路，避免凭据泄漏。
 - Docker 镜像依赖 `frontend/dist`；改前端后别忘了重新构建静态资源。

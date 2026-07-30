@@ -1,7 +1,6 @@
 package impl
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -11,11 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"alert-forwarder/internal/kubeaccess"
 )
 
 type prometheusVectorRow struct {
@@ -149,59 +149,19 @@ func parsePrometheusValue(value any) (float64, error) {
 	}
 }
 
-func (c *Collector) kubernetesBearerToken() (string, error) {
-	if c != nil && c.cfg != nil {
-		if token := strings.TrimSpace(c.cfg.Inspect.Kubernetes.BearerToken); token != "" {
-			return token, nil
-		}
+func (c *Collector) resolveKubernetesAccess() (kubeaccess.Resolved, error) {
+	if c == nil || c.cfg == nil {
+		return kubeaccess.Resolved{}, fmt.Errorf("config is required")
 	}
-
-	tokenPath := "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	data, err := os.ReadFile(tokenPath)
-	if err == nil {
-		if token := strings.TrimSpace(string(data)); token != "" {
-			return token, nil
-		}
-	}
-
-	return "", fmt.Errorf("kubernetes bearer token is empty")
-}
-
-func (c *Collector) listNamespacesByKubectl(ctx context.Context) ([]string, error) {
-	if _, err := exec.LookPath("kubectl"); err != nil {
-		return nil, fmt.Errorf("kubectl not found")
-	}
-
-	cmd := exec.CommandContext(ctx, "kubectl", "get", "namespaces", "-o", "json", "--request-timeout=10s")
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("run kubectl: %w (%s)", err, strings.TrimSpace(stderr.String()))
-	}
-
-	var resp struct {
-		Items []struct {
-			Metadata struct {
-				Name string `json:"name"`
-			} `json:"metadata"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &resp); err != nil {
-		return nil, fmt.Errorf("decode kubectl namespaces: %w", err)
-	}
-
-	names := make([]string, 0, len(resp.Items))
-	for _, item := range resp.Items {
-		name := strings.TrimSpace(item.Metadata.Name)
-		if name == "" {
-			continue
-		}
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names, nil
+	settings := c.cfg.Inspect.Kubernetes
+	return kubeaccess.Resolve(kubeaccess.Settings{
+		ConnectionMode:     settings.ConnectionMode,
+		URL:                settings.URL,
+		Timeout:            settings.Timeout,
+		BearerToken:        settings.BearerToken,
+		InsecureSkipVerify: settings.InsecureSkipVerify,
+		CAFile:             settings.CAFile,
+	})
 }
 
 func (c *Collector) listNamespacesByKubernetesAPI(ctx context.Context) ([]string, error) {
@@ -209,20 +169,15 @@ func (c *Collector) listNamespacesByKubernetesAPI(ctx context.Context) ([]string
 		return nil, fmt.Errorf("config is required")
 	}
 
-	baseURL := firstNonEmpty(strings.TrimSpace(c.cfg.Inspect.Kubernetes.URL), inClusterKubernetesURL())
-	if baseURL == "" {
-		return nil, fmt.Errorf("kubernetes apiserver url is empty")
-	}
-
-	token, err := c.kubernetesBearerToken()
+	access, err := c.resolveKubernetesAccess()
 	if err != nil {
 		return nil, err
 	}
 
 	client, err := c.newHTTPClient(
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.Timeout, "5s"),
-		c.cfg.Inspect.Kubernetes.InsecureSkipVerify,
-		firstNonEmpty(c.cfg.Inspect.Kubernetes.CAFile, defaultServiceAccountCAFile()),
+		access.Timeout,
+		access.InsecureSkipVerify,
+		access.CAFile,
 	)
 	if err != nil {
 		return nil, err
@@ -235,7 +190,7 @@ func (c *Collector) listNamespacesByKubernetesAPI(ctx context.Context) ([]string
 			} `json:"metadata"`
 		} `json:"items"`
 	}
-	if err := queryKubernetesJSON(ctx, client, baseURL, token, "/api/v1/namespaces", &resp); err != nil {
+	if err := queryKubernetesJSON(ctx, client, access.URL, access.BearerToken, "/api/v1/namespaces", &resp); err != nil {
 		return nil, err
 	}
 
@@ -249,23 +204,6 @@ func (c *Collector) listNamespacesByKubernetesAPI(ctx context.Context) ([]string
 	}
 	sort.Strings(names)
 	return names, nil
-}
-
-func inClusterKubernetesURL() string {
-	host := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST"))
-	port := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_PORT"))
-	if host == "" || port == "" {
-		return ""
-	}
-	return "https://" + host + ":" + port
-}
-
-func defaultServiceAccountCAFile() string {
-	path := "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-	if _, err := os.Stat(path); err == nil {
-		return path
-	}
-	return ""
 }
 
 func queryKubernetesJSON(ctx context.Context, client *http.Client, baseURL, bearerToken, path string, out any) error {

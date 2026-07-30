@@ -12,12 +12,12 @@ import (
 	"syscall"
 	"time"
 
-	"alert-forwarder/internal/app"
+	"alert-forwarder/internal/apps/forwarding/controller"
+	"alert-forwarder/internal/apps/forwarding/service"
+	"alert-forwarder/internal/apps/monitoring"
 	"alert-forwarder/internal/config"
-	"alert-forwarder/internal/httpapi"
 	"alert-forwarder/internal/logging"
 	"alert-forwarder/internal/metrics"
-	"alert-forwarder/internal/monitoring"
 	"alert-forwarder/internal/webauth"
 )
 
@@ -88,14 +88,14 @@ func main() {
 	}
 
 	registry := metrics.New()
-	service := app.New(cfg, app.WithMetrics(registry), app.WithLogger(logger))
-	startHistoryCleanupLoop(logger, service, time.Hour)
+	appService := service.New(cfg, service.WithMetrics(registry), service.WithLogger(logger))
+	startHistoryCleanupLoop(logger, appService, time.Hour)
 	probeContext, stopProbes := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopProbes()
 	monitoring.NewMiddlewareProber(
 		registry,
 		func() monitoring.KubernetesAccess {
-			settings := service.CurrentRuntimeSettings().Inspect.Kubernetes
+			settings := appService.CurrentRuntimeSettings().Inspect.Kubernetes
 			return monitoring.KubernetesAccess{
 				URL:                settings.URL,
 				BearerToken:        settings.BearerToken,
@@ -107,19 +107,19 @@ func main() {
 		monitoring.WithProbeLogger(logger),
 	).Start(probeContext)
 
-	opts := []httpapi.Option{
-		httpapi.WithMetrics(registry),
-		httpapi.WithVersion(version),
-		httpapi.WithConfigPath(*configPath),
-		httpapi.WithLogger(logger),
+	opts := []controller.Option{
+		controller.WithMetrics(registry),
+		controller.WithVersion(version),
+		controller.WithConfigPath(*configPath),
+		controller.WithLogger(logger),
 	}
 	if cfg.Web.Enabled {
-		opts = append(opts, httpapi.WithSessionManager(webauth.NewSessionManager(cfg.Web.SessionSecret)))
+		opts = append(opts, controller.WithSessionManager(webauth.NewSessionManager(cfg.Web.SessionSecret)))
 	}
 
-	handler := httpapi.NewServer(
+	handler := controller.NewServer(
 		cfg,
-		service,
+		appService,
 		opts...,
 	)
 
@@ -144,8 +144,8 @@ func main() {
 	}
 }
 
-func startHistoryCleanupLoop(logger *logging.Logger, service *app.Service, interval time.Duration) {
-	if logger == nil || service == nil || interval <= 0 {
+func startHistoryCleanupLoop(logger *logging.Logger, appService *service.Service, interval time.Duration) {
+	if logger == nil || appService == nil || interval <= 0 {
 		return
 	}
 
@@ -153,7 +153,7 @@ func startHistoryCleanupLoop(logger *logging.Logger, service *app.Service, inter
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
-		if err := service.CleanupExpiredHistory(ctx, time.Now().UTC()); err != nil {
+		if err := appService.CleanupExpiredHistory(ctx, time.Now().UTC()); err != nil {
 			logger.Warn("cleanup expired history failed", map[string]any{
 				"error": err.Error(),
 			})

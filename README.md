@@ -24,6 +24,17 @@
 
 监控系统的部署边界、操作流程和维护方式见 [监控系统管理说明](docs/监控系统管理.md)。
 
+## 代码架构
+
+项目采用模块化单体的多 App MVC 结构：
+
+- `forwarding`：告警接收、归一化、路由、通知和消息渲染。
+- `console`：登录、设置、模板、历史、接收器和控制台 API。
+- `monitoring`：监控栈、应用商店、采集任务、告警规则和 Kubernetes 发布。
+- `inspection`：Kubernetes、VictoriaMetrics、Loki 巡检与报告渲染。
+
+详细目录、依赖方向和新增代码放置规则见 [多 App MVC 架构说明](docs/架构说明-MVC多App.md)。
+
 ## 接口与页面
 
 服务接口：

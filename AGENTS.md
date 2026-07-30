@@ -44,7 +44,7 @@
 - 构建 / 测试：
   - `go build -mod=vendor ./...`
   - `go test -mod=vendor ./...`
-  - `go test -mod=vendor ./internal/monitoring ./internal/webui`
+  - `go test -mod=vendor ./internal/apps/monitoring ./internal/apps/console`
 - 本地运行：
   - `export WEB_SESSION_SECRET=dev-session-secret`
   - `go run -mod=vendor ./cmd/alert-forwarder -config ./config/config.example.yaml`
@@ -54,21 +54,26 @@
   - 构建前必须先生成 `frontend/dist`
   - `Dockerfile.release` 适合复用现有运行时底座覆盖二进制与前端资源
 
-## 目录速览
+## 多 App MVC 目录
 
 - `cmd/alert-forwarder`：主入口，支持 `server` 和 `config-sync`
-- `internal/app`：核心业务编排与 webhook 主流程
+- `internal/apps/forwarding/controller`：Webhook HTTP Controller
+- `internal/apps/forwarding/model`：Alertmanager 与投递结果 Model
+- `internal/apps/forwarding/service`：告警转发 Service 与业务编排
+- `internal/apps/forwarding/view`：飞书 / 邮件 View 渲染与模板校验
+- `internal/apps/forwarding/normalize`、`router`、`notifier`：转发 App 内部领域组件
+- `internal/apps/console`：控制台 App，文件按 `controller_* / model_* / repository_* / view_*` 分层
+- `internal/apps/monitoring`：监控 App，包含 Model、Service、Repository、View
+- `internal/apps/inspection`：巡检 App，包含 Model、Service、View
 - `internal/config`：启动配置加载与校验
 - `internal/runtimecfg`：运行时配置快照、持久化与热生效
-- `internal/httpapi`：HTTP API 与控制面入口
-- `internal/render`：飞书 / 邮件渲染与模板校验
-- `internal/storage`：SQLite 打开、迁移、仓储
-- `internal/webui`：登录、服务端模板页、JSON API
-- `internal/monitoring`：监控控制平面、应用目录、Kubernetes 渲染 / 校验 / 发布
-- `internal/report`：巡检报告采集与渲染
-- `frontend/src`：新的 SPA 控制台
+- `internal/storage`：跨 App 共用的 SQLite 基础仓储
+- `frontend/src/apps`：按 console、monitoring、inspection 划分的 SPA View
+- `frontend/src/components`：跨 App 共享组件
 - `k8s`：通用引导清单
 - `docker`、`nginx`：容器启动与反向代理
+
+依赖方向必须保持：`Controller -> Service -> Model/Repository/View`。App 之间通过接口或公开 Model 协作，禁止 Service 反向引用 HTTP Controller。
 
 ## 架构重点
 

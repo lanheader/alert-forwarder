@@ -59,8 +59,8 @@ go vet -mod=vendor ./...
 go test -mod=vendor ./...
 
 # run a single package / test
-go test -mod=vendor ./internal/router/ -v
-go test -mod=vendor ./internal/render/ -run TestFeishu -v
+go test -mod=vendor ./internal/apps/forwarding/router/ -v
+go test -mod=vendor ./internal/apps/forwarding/view/ -run TestFeishu -v
 
 # run locally (needs a session secret for the web console)
 export WEB_SESSION_SECRET="dev-session-secret"
@@ -84,7 +84,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.release -t 
 `cmd/alert-forwarder/main.go` runs in two modes selected by `-mode`:
 
 - **`server`** (default): the HTTP service — webhook ingestion, web console, monitoring control plane.
-- **`config-sync`**: a sidecar that polls Alert Forwarder's bearer-token config-proxy endpoints and reloads a single component's config on disk (`-sync-component` = `vmagent|vmalert|alertmanager|loki`). Used with `-sync-once` for one-shot bootstrap. See `internal/monitoring/syncer.go`.
+- **`config-sync`**: a sidecar that polls Alert Forwarder's bearer-token config-proxy endpoints and reloads a single component's config on disk (`-sync-component` = `vmagent|vmalert|alertmanager|loki`). Used with `-sync-once` for one-shot bootstrap. See `internal/apps/monitoring/service_syncer.go`.
 
 ## Two configuration layers
 
@@ -93,11 +93,11 @@ This split is central to the codebase — confusing them causes most bugs:
 1. **Startup config** (`internal/config`): YAML loaded via `-config`, with `${VAR}` env expansion (`expandEnvPlaceholders`). Strict decode (`KnownFields(true)`) + `Validate()`. Covers server listen, SQLite path, web admin, providers, inspection data sources. **Receivers are no longer configured here** — they live in runtime config.
 2. **Runtime config** (`internal/runtimecfg`): persisted in the SQLite `runtime_settings` table as one JSON row per key (`store.go`). Holds receivers, per-namespace alert profiles, message templates, colors, retention days, inspection overrides. Saved from the web console and **applied immediately** — the in-memory snapshot (`Manager.Current()`) is refreshed on save with no restart. `UpdateRuntimeSettings` re-syncs `expire_at` on existing rows when `retention_days` changes.
 
-`app.Service` merges the two at use time (e.g. `mergeConfigWithRuntimeSettings` for inspection).
+`service.Service` merges the two at use time (e.g. `mergeConfigWithRuntimeSettings` for inspection).
 
 ## Request flow (`POST /prometheusalert`)
 
-`httpapi.handlePrometheusAlert` → `app.Service.Handle` (`internal/app/service.go`):
+`controller.handlePrometheusAlert` → `service.Service.Handle` (`internal/apps/forwarding/service/service.go`):
 
 1. Filter alerts by namespace exclusion rules (`AlertFilters`).
 2. `normalize.BuildNotification` produces a `model.Notification`.
@@ -110,21 +110,21 @@ If a profile is disabled, the event is still persisted but not delivered. If all
 
 ## Rendering and templates
 
-`internal/render` renders Feishu cards and Email HTML. Message templates use **Jinja2 syntax** via `pongo2/v6` (`github.com/flosch/pongo2/v6`, vendored):
+`internal/apps/forwarding/view` renders Feishu cards and Email HTML. Message templates use **Jinja2 syntax** via `pongo2/v6` (`github.com/flosch/pongo2/v6`, vendored):
 
 - `{{ webhook.commonLabels.app }}`, `{% for alert in webhook.alerts %}…{% endfor %}`, `{% if … %}`, index access `webhook.alerts.0.labels.instance`, bracket access for dotted keys `webhook.commonLabels["app.kubernetes.io/name"]`.
 - Legacy `${...}` / `${for}` syntax is **rejected** at render and validation time (`usesLegacyTemplateSyntax`). When editing templates, keep this rejection in place.
-- `render.ValidateRuntimeTemplateSyntax` runs before any runtime-settings save.
+- `view.ValidateRuntimeTemplateSyntax` runs before any runtime-settings save.
 
 Web UI templates are server-rendered Go `html/template` files under `templates/web/*.tmpl`, embedded via `templates/embed.go`.
 
 ## Web console and auth
 
 - `internal/webauth`: bcrypt password check + signed cookie sessions (`SessionManager` keyed off `web.session_secret`).
-- `internal/webui`: registers `/login`, `/logout`, `/ui/*` (server-rendered pages), `/api/web/*` (JSON API), and serves embedded assets. State-changing endpoints require a CSRF token (`csrf.go`) in addition to the session cookie.
+- `internal/apps/console`: registers `/login`, `/logout`, `/ui/*` (server-rendered pages), `/api/web/*` (JSON API), and serves embedded assets. State-changing endpoints require a CSRF token (`controller_csrf.go`) in addition to the session cookie.
 - A separate Vue 3 SPA (`frontend/`) is the newer console; `vite build` outputs to `frontend/dist`, which the Docker image serves through nginx.
 
-## Monitoring control plane (`internal/monitoring`)
+## Monitoring control plane (`internal/apps/monitoring`)
 
 The most complex subsystem. `Controller` manages monitoring-stack configuration stored in SQLite (`monitoring_configs`, `monitoring_revisions`, `monitoring_deployments`):
 
@@ -137,7 +137,7 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
 - `ApplicationSpec` + `ApplicationParameter` support a parameterized application catalog and imported YAML manifests.
 - `application_editor.go` is the parameter extraction path for user-imported YAML.
 
-## Inspection reports (`internal/report`)
+## Inspection reports (`internal/apps/inspection`)
 
 `Collector` queries VictoriaMetrics (the config field is still named `prometheus` for compatibility), Loki, and Kubernetes to produce inspection reports used by `/ui/report`. Data-source settings come from runtime config overlaid on startup config.
 

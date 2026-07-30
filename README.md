@@ -351,6 +351,8 @@ docker compose up --build
 kubectl apply -k alert-forwarder/k8s/
 ```
 
+与 2026-07-30 线上 `logging` 环境完全对齐的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073014.yaml`](k8s/alert-forwarder-quick-deploy-v2026073014.yaml)。文件头部包含首次创建 Secret、部署、等待就绪和端口转发命令；该清单本身不会创建或覆盖 Secret。
+
 该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
 
 ## 日志

@@ -330,11 +330,111 @@ docker compose up --build
 
 ## Kubernetes
 
-仓库附带了一套可调整的示例清单，位于：
+Alert Forwarder 支持两种 Kubernetes 部署与连接方式：
 
-- [`k8s/`](k8s/)
+| 模式 | 部署清单 | Kubernetes 连接来源 | 当前集群 RBAC |
+| --- | --- | --- | --- |
+| 集群内管理 | [`k8s/alert-forwarder-in-cluster.yaml`](k8s/alert-forwarder-in-cluster.yaml) | Pod ServiceAccount | 需要 |
+| 外部集群管理 | [`k8s/alert-forwarder-external-cluster.yaml`](k8s/alert-forwarder-external-cluster.yaml) | 基础设置/Secret 中的目标集群 URL、Token、CA | 不需要 |
 
-包含：
+两套清单使用相同的 Namespace、Deployment、Service 和 PVC 名称，只能选择其中一套部署，不能同时执行。默认命名空间是 `logging`，默认 NodePort 是 `30751`，PVC 默认使用 `ebs-ssd` 存储类；部署到其他环境前可按实际情况调整。
+
+### 集群内管理模式
+
+该模式用于管理 Alert Forwarder 所在的 Kubernetes 集群。应用安装、更新、卸载、监控配置和巡检都通过 `alert-forwarder-inspector` ServiceAccount 执行。
+
+1. 创建命名空间和 Web Session Secret：
+
+```bash
+kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n logging create secret generic alert-forwarder-secret \
+  --from-literal=WEB_SESSION_SECRET="$(openssl rand -hex 32)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+2. 部署并等待服务就绪：
+
+```bash
+kubectl apply -f k8s/alert-forwarder-in-cluster.yaml
+kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
+```
+
+3. 检查运行状态并访问控制台：
+
+```bash
+kubectl -n logging get pod,service,pvc -l app=alert-forwarder
+kubectl -n logging port-forward service/alert-forwarder 8080:8080
+```
+
+浏览器访问 `http://127.0.0.1:8080`，进入“基础设置 / Kubernetes”，确认连接来源为“Alert Forwarder 当前集群”，然后执行连接测试。
+
+### 外部集群管理模式
+
+该模式用于让 Alert Forwarder 管理另一个 Kubernetes 集群。当前集群不会创建 Alert Forwarder 的 Role、ClusterRole 或绑定关系，并通过 `automountServiceAccountToken: false` 禁止 Pod 使用当前集群 Token。
+
+目标集群 Token 仍然需要具备业务应用安装、更新、卸载、监控组件管理和巡检所需权限。请在目标集群单独创建专用 ServiceAccount 和最小权限 RBAC，不要直接使用个人 kubeconfig 或长期有效的集群管理员凭据。
+
+1. 准备目标集群 Kubernetes API 地址、Bearer Token 和 CA 证书文件。
+
+2. 在运行 Alert Forwarder 的集群创建 Secret：
+
+```bash
+kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n logging create secret generic alert-forwarder-secret \
+  --from-literal=WEB_SESSION_SECRET="$(openssl rand -hex 32)" \
+  --from-literal=KUBERNETES_API_URL="https://TARGET_KUBERNETES_API:6443" \
+  --from-literal=KUBERNETES_BEARER_TOKEN="TARGET_CLUSTER_BEARER_TOKEN" \
+  --from-file=KUBERNETES_CA_PEM=/path/to/target-cluster-ca.crt \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+3. 部署并等待服务就绪：
+
+```bash
+kubectl apply -f k8s/alert-forwarder-external-cluster.yaml
+kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
+```
+
+4. 访问控制台并验证目标集群：
+
+```bash
+kubectl -n logging port-forward service/alert-forwarder 8080:8080
+```
+
+浏览器访问 `http://127.0.0.1:8080`，进入“基础设置 / Kubernetes”，确认连接来源为“基础设置中的 Kubernetes 配置”，检查 API 地址后执行连接测试。连接成功后，应用商店、监控配置和巡检报告都会使用该目标集群。
+
+### 已有数据切换模式
+
+Kubernetes 连接设置会持久化在 PVC 中的 SQLite 数据库。复用已有 `alert-forwarder-data` PVC 时，ConfigMap 不会覆盖数据库中已经保存的连接模式；部署完成后必须在“基础设置 / Kubernetes”中手动选择连接来源、保存并测试。新安装且数据库为空时，系统会使用所选清单中的默认连接模式初始化。
+
+从集群内模式切换到外部集群模式时，应用外部集群清单不会自动删除旧 RBAC。确认没有其他 Alert Forwarder 实例复用这些资源后，可手动清理：
+
+```bash
+kubectl -n logging delete rolebinding/alert-forwarder-stack-manager role/alert-forwarder-stack-manager --ignore-not-found
+kubectl delete clusterrolebinding/alert-forwarder-inspector clusterrole/alert-forwarder-inspector --ignore-not-found
+kubectl -n logging delete serviceaccount/alert-forwarder-inspector --ignore-not-found
+```
+
+### 更新和卸载
+
+更新镜像或配置后重新应用对应模式的清单：
+
+```bash
+kubectl apply -f k8s/alert-forwarder-in-cluster.yaml
+# 或者
+kubectl apply -f k8s/alert-forwarder-external-cluster.yaml
+kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
+```
+
+卸载应用但保留 SQLite 数据：
+
+```bash
+kubectl -n logging delete deployment/alert-forwarder service/alert-forwarder configmap/alert-forwarder-config
+```
+
+如果确认不再需要历史数据，再单独删除 PVC 和 Secret。集群内模式还可以删除对应的 Role、RoleBinding、ClusterRole 和 ClusterRoleBinding。
+
+仓库还附带一套可通过 Kustomize 调整的基础示例，位于 [`k8s/`](k8s/)；包含：
 
 - `namespace.yaml`
 - `configmap.yaml`
@@ -351,7 +451,7 @@ docker compose up --build
 kubectl apply -k alert-forwarder/k8s/
 ```
 
-与 2026-07-30 线上 `logging` 环境完全对齐的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073014.yaml`](k8s/alert-forwarder-quick-deploy-v2026073014.yaml)。文件头部包含首次创建 Secret、部署、等待就绪和端口转发命令；该清单本身不会创建或覆盖 Secret。
+历史快速部署清单 [`k8s/alert-forwarder-quick-deploy-v2026073014.yaml`](k8s/alert-forwarder-quick-deploy-v2026073014.yaml) 保留用于版本追溯；新部署应优先使用上面的集群内或外部集群清单。
 
 该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
 

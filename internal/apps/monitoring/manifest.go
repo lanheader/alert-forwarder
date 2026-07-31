@@ -532,6 +532,21 @@ func kubernetesRelabelConfigs(job ScrapeJob, role string) []any {
 			"source_labels": []string{portLabel}, "action": "keep", "regex": job.PortName,
 		})
 	}
+	if job.PortNumber > 0 {
+		if role == "pod" {
+			items = append(items, map[string]any{
+				"source_labels": []string{"__meta_kubernetes_pod_container_port_number"},
+				"action":        "keep",
+				"regex":         strconv.Itoa(job.PortNumber),
+			})
+		} else {
+			items = append(items, map[string]any{
+				"source_labels": []string{"__address__"},
+				"action":        "keep",
+				"regex":         fmt.Sprintf(`.+:%d`, job.PortNumber),
+			})
+		}
+	}
 	if role == "endpoints" && job.PortNameLabel != "" {
 		metaLabel := "__meta_kubernetes_service_label_" + sanitizeMetaLabel(job.PortNameLabel)
 		items = append(items, map[string]any{

@@ -118,19 +118,12 @@ func DefaultConfig() Config {
 				{ID: "kube-state-metrics", Name: "kube-state-metrics", Enabled: true, Type: "static", Scheme: "http", MetricsPath: "/metrics", Interval: "30s", Timeout: "10s", StaticTargets: []string{"kube-state-metrics:8080"}},
 				{ID: "node-exporter", Name: "node-exporter", Enabled: true, Type: "kubernetes_endpoints", Scheme: "http", MetricsPath: "/metrics", Interval: "30s", Timeout: "10s", AppLabel: "app", AppPattern: "node-exporter", PortName: "metrics"},
 				{
-					ID: "spring-boot-microservices", Name: "spring-boot-microservices", Enabled: true, Type: "kubernetes_endpoints",
-					Scheme: "http", MetricsPath: "/actuator/prometheus", Interval: "30s", Timeout: "10s", PortName: "http|http-.*",
-					MetricsPathAnnotation: "monitoring.e6yun.com/metrics-path",
-					SelectorLabels: map[string]string{
-						"monitoring.e6yun.com/workload-type": "microservice",
-						"monitoring.e6yun.com/scrape":        "true",
-					},
-					LabelMappings: map[string]string{
-						"app":           "app.kubernetes.io/name",
-						"workload_type": "monitoring.e6yun.com/workload-type",
-						"environment":   "alert-forwarder.e6yun.com/environment",
-						"route_scope":   "alert-forwarder.e6yun.com/route-scope",
-						"category":      "alert-forwarder.e6yun.com/category",
+					ID: "spring-boot-microservices", Name: "spring-boot-microservices", Enabled: true, Type: "kubernetes_pods",
+					Scheme: "http", MetricsPath: "/actuator/prometheus", Interval: "30s", Timeout: "10s",
+					AppLabel: "app", AppPattern: `^jt-.*`, PortNumber: 8080,
+					ExtraLabels: map[string]string{
+						"workload_type": "microservice",
+						"category":      "microservice",
 					},
 				},
 				{

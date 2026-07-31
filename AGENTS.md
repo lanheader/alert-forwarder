@@ -97,6 +97,7 @@
   - 生成 `vmagent / vmalert / loki / alertmanager / stack yaml`
   - 保存 revision
   - 支持 dry-run / install / rollback / uninstall
+  - Java 微服务默认通过 Kubernetes Pod 发现采集；`ScrapeJob.AppPattern` 配置项目应用前缀正则，`ScrapeJob.PortNumber` 配置指标端口。默认值为 `^jt-.*` 和 `8080`，生成指标时固定补充 `workload_type=microservice`、`category=microservice`，避免与中间件混淆。
 - 应用目录：
   - 监控内置组件仍走固定模块开关
   - 标准中间件与自定义应用走 `Stack.Applications`

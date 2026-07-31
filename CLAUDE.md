@@ -140,6 +140,7 @@ The most complex subsystem. `Controller` manages monitoring-stack configuration 
 - `resource_manifest.go` in the monitoring root package is the single source of truth for Kubernetes resource mapping and YAML parsing; `impl` only performs Kubernetes API operations.
 - Install/update requests must target an explicit module/application selection. Legacy requests without selection may infer only newly-enabled items from persisted state and must never fall back to applying the whole stack.
 - Existing Deployment, StatefulSet, and DaemonSet updates preserve live immutable selectors; StatefulSets also preserve service and volume-template identity before server-side apply.
+- Java microservice scraping uses Kubernetes pod discovery. `ScrapeJob.AppPattern` is the project-specific `app` label regex and `ScrapeJob.PortNumber` is the metrics port; defaults are `^jt-.*` and `8080`. Generated targets receive `workload_type=microservice` and `category=microservice` so middleware and microservice alerts stay isolated.
 
 ## Inspection reports (`internal/apps/inspection`)
 

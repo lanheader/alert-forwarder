@@ -152,11 +152,22 @@ func reconcileManagedScrapeJobs(jobs, defaults []ScrapeJob) ([]ScrapeJob, bool) 
 	result := make([]ScrapeJob, 0, len(jobs)+1)
 	hasAlertForwarder := false
 	changed := false
+	var defaultMicroserviceJob ScrapeJob
+	for _, job := range defaults {
+		if job.ID == "spring-boot-microservices" {
+			defaultMicroserviceJob = job
+			break
+		}
+	}
 
 	for _, job := range jobs {
 		if isLegacyStaticRedisExporterJob(job) {
 			changed = true
 			continue
+		}
+		if migrated, migratedJob := migrateLegacyMicroserviceScrapeJob(job, defaultMicroserviceJob); migrated {
+			job = migratedJob
+			changed = true
 		}
 		if job.ID == "alert-forwarder" || job.Name == "alert-forwarder" {
 			hasAlertForwarder = true
@@ -179,6 +190,50 @@ func reconcileManagedScrapeJobs(jobs, defaults []ScrapeJob) ([]ScrapeJob, bool) 
 	}
 
 	return result, changed
+}
+
+func migrateLegacyMicroserviceScrapeJob(job, defaults ScrapeJob) (bool, ScrapeJob) {
+	if (job.ID != "spring-boot-microservices" && job.Name != "spring-boot-microservices") || defaults.ID == "" {
+		return false, job
+	}
+	if job.Type != "kubernetes_endpoints" || job.PortNumber != 0 || strings.TrimSpace(job.AppPattern) != "" {
+		return false, job
+	}
+	legacyPortName := strings.TrimSpace(job.PortName)
+	if legacyPortName != "" && !strings.Contains(legacyPortName, "8080") && legacyPortName != "http|http-.*" {
+		return false, job
+	}
+
+	job.Type = defaults.Type
+	job.AppLabel = defaults.AppLabel
+	job.AppPattern = defaults.AppPattern
+	job.PortName = ""
+	job.PortNumber = defaults.PortNumber
+	job.MetricsPathAnnotation = ""
+	if job.SelectorLabels == nil {
+		job.SelectorLabels = map[string]string{}
+	}
+	if job.SelectorLabels["monitoring.e6yun.com/workload-type"] == "microservice" {
+		delete(job.SelectorLabels, "monitoring.e6yun.com/workload-type")
+	}
+	if job.SelectorLabels["monitoring.e6yun.com/scrape"] == "true" {
+		delete(job.SelectorLabels, "monitoring.e6yun.com/scrape")
+	}
+	if job.LabelMappings == nil {
+		job.LabelMappings = map[string]string{}
+	}
+	if job.LabelMappings["app"] == "app.kubernetes.io/name" {
+		delete(job.LabelMappings, "app")
+	}
+	if job.ExtraLabels == nil {
+		job.ExtraLabels = map[string]string{}
+	}
+	for key, value := range defaults.ExtraLabels {
+		if strings.TrimSpace(job.ExtraLabels[key]) == "" {
+			job.ExtraLabels[key] = value
+		}
+	}
+	return true, job
 }
 
 func isLegacyStaticRedisExporterJob(job ScrapeJob) bool {
@@ -459,6 +514,9 @@ func validateScrapeJobs(spec VictoriaMetricsSpec) error {
 				return fmt.Errorf("静态采集任务 %q 至少需要一个目标", job.Name)
 			}
 		case "kubernetes_endpoints", "kubernetes_pods":
+			if job.PortNumber < 0 || job.PortNumber > 65535 {
+				return fmt.Errorf("采集任务 %q 的端口号必须在 1-65535 之间", job.Name)
+			}
 		default:
 			return fmt.Errorf("采集任务 %q 使用了不支持的类型 %q", job.Name, job.Type)
 		}
@@ -547,6 +605,9 @@ func normalizeJob(job *ScrapeJob, index int) {
 	job.Interval = firstNonEmpty(job.Interval, "30s")
 	job.Timeout = firstNonEmpty(job.Timeout, "10s")
 	job.AppLabel = firstNonEmpty(job.AppLabel, "app")
+	if job.PortNumber < 0 {
+		job.PortNumber = 0
+	}
 	job.PortNameLabel = strings.TrimSpace(job.PortNameLabel)
 	job.MetricsPathAnnotation = strings.TrimSpace(job.MetricsPathAnnotation)
 	if job.SelectorLabels == nil {

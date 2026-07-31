@@ -191,6 +191,7 @@ type ScrapeJob struct {
 	AppLabel              string            `json:"app_label"`
 	AppPattern            string            `json:"app_pattern"`
 	PortName              string            `json:"port_name"`
+	PortNumber            int               `json:"port_number"`
 	PortNameLabel         string            `json:"port_name_label"`
 	MetricsPathAnnotation string            `json:"metrics_path_annotation"`
 	HonorLabels           bool              `json:"honor_labels"`

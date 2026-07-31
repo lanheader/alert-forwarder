@@ -116,6 +116,20 @@ func TestStoreLoadMigratesManagedScrapeJobs(t *testing.T) {
 	legacy := DefaultConfig()
 	jobs := make([]ScrapeJob, 0, len(legacy.VictoriaMetrics.Jobs))
 	for _, job := range legacy.VictoriaMetrics.Jobs {
+		if job.ID == "spring-boot-microservices" {
+			job.Type = "kubernetes_endpoints"
+			job.Namespaces = []string{"project-jitu-uat"}
+			job.AppPattern = ""
+			job.PortName = "http|http-.*|tcp8080"
+			job.PortNumber = 0
+			job.MetricsPathAnnotation = "monitoring.e6yun.com/metrics-path"
+			job.SelectorLabels = map[string]string{
+				"monitoring.e6yun.com/workload-type": "microservice",
+				"monitoring.e6yun.com/scrape":        "true",
+			}
+			job.LabelMappings = map[string]string{"app": "app.kubernetes.io/name"}
+			job.ExtraLabels = nil
+		}
 		if job.ID != "alert-forwarder" {
 			jobs = append(jobs, job)
 		}
@@ -157,6 +171,7 @@ func TestStoreLoadMigratesManagedScrapeJobs(t *testing.T) {
 func assertManagedScrapeJobsMigrated(t *testing.T, jobs []ScrapeJob) {
 	t.Helper()
 	foundAlertForwarder := false
+	foundMicroservice := false
 	for _, job := range jobs {
 		if job.ID == "alert-forwarder" {
 			foundAlertForwarder = true
@@ -167,8 +182,26 @@ func assertManagedScrapeJobsMigrated(t *testing.T, jobs []ScrapeJob) {
 		if isLegacyStaticRedisExporterJob(job) {
 			t.Fatal("expected legacy static redis-exporter job to be removed")
 		}
+		if job.ID == "spring-boot-microservices" {
+			foundMicroservice = true
+			if job.Type != "kubernetes_pods" || job.AppPattern != `^jt-.*` || job.PortNumber != 8080 || job.PortName != "" {
+				t.Fatalf("expected legacy microservice job to migrate, got %#v", job)
+			}
+			if len(job.Namespaces) != 1 || job.Namespaces[0] != "project-jitu-uat" {
+				t.Fatalf("expected microservice namespace to be preserved, got %#v", job.Namespaces)
+			}
+			if _, exists := job.LabelMappings["app"]; exists {
+				t.Fatalf("expected stale app.kubernetes.io/name mapping to be removed: %#v", job.LabelMappings)
+			}
+			if job.ExtraLabels["workload_type"] != "microservice" || job.ExtraLabels["category"] != "microservice" {
+				t.Fatalf("expected migrated microservice classification labels: %#v", job.ExtraLabels)
+			}
+		}
 	}
 	if !foundAlertForwarder {
 		t.Fatal("expected alert-forwarder scrape job to be added")
+	}
+	if !foundMicroservice {
+		t.Fatal("expected spring-boot-microservices scrape job")
 	}
 }

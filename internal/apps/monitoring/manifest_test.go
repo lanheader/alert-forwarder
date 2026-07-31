@@ -299,6 +299,7 @@ spec:
 func TestDefaultConfigUsesDynamicRedisExporterScrapeJob(t *testing.T) {
 	config := NormalizeConfig(DefaultConfig())
 	foundDynamic := false
+	foundMicroservice := false
 	for _, job := range config.VictoriaMetrics.Jobs {
 		if job.Name == "redis-exporter" {
 			t.Fatal("expected legacy static Redis exporter scrape job to be absent")
@@ -309,9 +310,37 @@ func TestDefaultConfigUsesDynamicRedisExporterScrapeJob(t *testing.T) {
 				t.Fatalf("unexpected middleware metrics selector: %#v", job.SelectorLabels)
 			}
 		}
+		if job.Name == "spring-boot-microservices" {
+			foundMicroservice = true
+			if job.Type != "kubernetes_pods" || job.AppLabel != "app" || job.AppPattern != `^jt-.*` || job.PortNumber != 8080 {
+				t.Fatalf("unexpected Java microservice scrape job: %#v", job)
+			}
+			if job.ExtraLabels["workload_type"] != "microservice" || job.ExtraLabels["category"] != "microservice" {
+				t.Fatalf("expected Java microservice classification labels: %#v", job.ExtraLabels)
+			}
+		}
 	}
 	if !foundDynamic {
 		t.Fatal("expected generic middleware Prometheus scrape job")
+	}
+	if !foundMicroservice {
+		t.Fatal("expected Java microservice scrape job")
+	}
+
+	bundle, err := Render(config)
+	if err != nil {
+		t.Fatalf("Render returned error: %v", err)
+	}
+	for _, expected := range []string{
+		"job_name: spring-boot-microservices",
+		"role: pod",
+		"__meta_kubernetes_pod_container_port_number",
+		`regex: "8080"`,
+		"replacement: microservice",
+	} {
+		if !strings.Contains(bundle.VMAgentYAML, expected) {
+			t.Fatalf("expected Java microservice vmagent config to contain %q:\n%s", expected, bundle.VMAgentYAML)
+		}
 	}
 }
 
@@ -1137,6 +1166,19 @@ func TestValidateRejectsDuplicateJobs(t *testing.T) {
 	config.VictoriaMetrics.Jobs = append(config.VictoriaMetrics.Jobs, config.VictoriaMetrics.Jobs[0])
 	if err := ValidateConfig(config); err == nil {
 		t.Fatal("expected duplicate job validation error")
+	}
+}
+
+func TestValidateRejectsInvalidScrapePortNumber(t *testing.T) {
+	config := DefaultConfig()
+	for index := range config.VictoriaMetrics.Jobs {
+		if config.VictoriaMetrics.Jobs[index].ID == "spring-boot-microservices" {
+			config.VictoriaMetrics.Jobs[index].PortNumber = 70000
+			break
+		}
+	}
+	if err := ValidateConfig(config); err == nil || !strings.Contains(err.Error(), "端口号") {
+		t.Fatalf("expected invalid scrape port validation error, got %v", err)
 	}
 }
 

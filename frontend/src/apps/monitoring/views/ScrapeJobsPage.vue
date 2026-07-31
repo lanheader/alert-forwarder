@@ -116,11 +116,15 @@
             <el-form-item label="应用标签 Key">
               <el-input v-model="jobForm.app_label" placeholder="app" />
             </el-form-item>
-            <el-form-item label="应用匹配表达式">
-              <el-input v-model="jobForm.app_pattern" placeholder="gateway|order-service" />
+            <el-form-item label="应用匹配表达式（正则）">
+              <el-input v-model="jobForm.app_pattern" placeholder="^jt-.*" />
+              <div class="help-text">按应用标签过滤。项目开头变化时只需要修改这里，例如 <code>^jt-.*</code>。</div>
             </el-form-item>
-            <el-form-item label="端口名称">
-              <el-input v-model="jobForm.port_name" placeholder="metrics" />
+            <el-form-item label="端口号">
+              <el-input-number v-model="jobForm.port_number" :min="1" :max="65535" controls-position="right" placeholder="8080" />
+            </el-form-item>
+            <el-form-item label="端口名称（可选）">
+              <el-input v-model="jobForm.port_name" placeholder="留空时只按端口号过滤" />
             </el-form-item>
           </template>
           <el-form-item label="启用任务">
@@ -166,7 +170,7 @@ function emptyJob() {
   return {
     id: '', name: '', enabled: true, type: 'static', scheme: 'http', metrics_path: '/metrics',
     interval: '30s', timeout: '10s', targetsText: '', namespaces: [], app_label: 'app',
-    app_pattern: '', port_name: 'metrics', honor_labels: false, extra_labels: {}
+    app_pattern: '', port_name: '', port_number: null, honor_labels: false, extra_labels: {}
   }
 }
 
@@ -258,7 +262,8 @@ function openJobDialog(row, index = -1) {
   const value = row ? clone(row) : emptyJob()
   Object.assign(jobForm, emptyJob(), value, {
     targetsText: (value.static_targets || []).join('\n'),
-    namespaces: value.namespaces || []
+    namespaces: value.namespaces || [],
+    port_number: value.port_number || null
   })
   dialogVisible.value = true
 }
@@ -272,6 +277,7 @@ function saveJob() {
   item.id = item.id || `job-${Date.now()}`
   item.static_targets = splitLines(item.targetsText)
   item.namespaces = item.namespaces || []
+  item.port_number = Number(item.port_number || 0)
   delete item.targetsText
   if (editingIndex.value >= 0) config.value.victoria_metrics.jobs.splice(editingIndex.value, 1, item)
   else config.value.victoria_metrics.jobs.push(item)
@@ -294,7 +300,8 @@ function jobTypeLabel(value) {
 function targetSummary(row) {
   if (row.type === 'static') return (row.static_targets || []).join('、') || '-'
   const namespaces = (row.namespaces || []).join('、') || '全部命名空间'
-  return `${namespaces} / ${row.app_label || 'app'}=${row.app_pattern || '全部'}`
+  const port = row.port_number ? ` / 端口=${row.port_number}` : row.port_name ? ` / 端口名=${row.port_name}` : ''
+  return `${namespaces} / ${row.app_label || 'app'}=${row.app_pattern || '全部'}${port}`
 }
 
 onMounted(loadData)

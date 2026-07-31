@@ -25,6 +25,12 @@ func TestBuildReportWorkloadRowsIncludesSortableResourceRatios(t *testing.T) {
 	if row.CPUUsage != "250m" || row.MemoryUsage != "512MiB" {
 		t.Fatalf("unexpected resource display: %+v", row)
 	}
+	if row.CPURequest != "500m" || row.CPULimit != "1.00核" || row.CPURequestValue == nil || row.CPULimitValue == nil {
+		t.Fatalf("unexpected cpu configuration: %+v", row)
+	}
+	if row.MemoryRequest != "1.0GiB" || row.MemoryLimit != "2.0GiB" || row.MemoryRequestValue == nil || row.MemoryLimitValue == nil {
+		t.Fatalf("unexpected memory configuration: %+v", row)
+	}
 	if row.CPURequestRatioValue == nil || *row.CPURequestRatioValue != 50 || row.CPULimitRatioValue == nil || *row.CPULimitRatioValue != 25 {
 		t.Fatalf("unexpected cpu ratios: %+v", row)
 	}

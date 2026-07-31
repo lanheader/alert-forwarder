@@ -196,6 +196,10 @@ func buildReportWorkloadRows(items []inspection.WorkloadStatus) []reportWorkload
 			CPU:                     formatResourceUsage(item.CPUUsageMilli, item.CPURequestMilli, item.CPULimitMilli, true),
 			CPUUsage:                formatObservedCPU(item.CPUUsageMilli, item.ResourceUsageAvailable),
 			CPUUsageValue:           observedValue(item.CPUUsageMilli, item.ResourceUsageAvailable),
+			CPURequest:              formatCPUMilli(item.CPURequestMilli),
+			CPURequestValue:         configuredValue(item.CPURequestMilli),
+			CPULimit:                formatCPUMilli(item.CPULimitMilli),
+			CPULimitValue:           configuredValue(item.CPULimitMilli),
 			CPURequestRatio:         formatPercent(cpuRequestRatio),
 			CPURequestRatioValue:    cpuRequestRatio,
 			CPULimitRatio:           formatPercent(cpuLimitRatio),
@@ -203,6 +207,10 @@ func buildReportWorkloadRows(items []inspection.WorkloadStatus) []reportWorkload
 			Memory:                  formatResourceUsage(item.MemoryUsageBytes, item.MemoryRequestBytes, item.MemoryLimitBytes, false),
 			MemoryUsage:             formatObservedBytes(item.MemoryUsageBytes, item.ResourceUsageAvailable),
 			MemoryUsageValue:        observedValue(item.MemoryUsageBytes, item.ResourceUsageAvailable),
+			MemoryRequest:           formatByteValue(item.MemoryRequestBytes),
+			MemoryRequestValue:      configuredValue(item.MemoryRequestBytes),
+			MemoryLimit:             formatByteValue(item.MemoryLimitBytes),
+			MemoryLimitValue:        configuredValue(item.MemoryLimitBytes),
 			MemoryRequestRatio:      formatPercent(memoryRequestRatio),
 			MemoryRequestRatioValue: memoryRequestRatio,
 			MemoryLimitRatio:        formatPercent(memoryLimitRatio),
@@ -214,6 +222,13 @@ func buildReportWorkloadRows(items []inspection.WorkloadStatus) []reportWorkload
 		})
 	}
 	return rows
+}
+
+func configuredValue(value float64) *float64 {
+	if value <= 0 {
+		return nil
+	}
+	return &value
 }
 
 func resourceUsageRatio(used, configured float64, available bool) *float64 {

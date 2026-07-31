@@ -289,7 +289,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: init-nginx-data
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073106
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073107
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c"]
           args:
@@ -305,7 +305,7 @@ spec:
               mountPath: /data
       containers:
         - name: alert-forwarder
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073106
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073107
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:

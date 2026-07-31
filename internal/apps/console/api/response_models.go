@@ -325,6 +325,10 @@ type reportWorkloadRowViewModel struct {
 	CPU                     string
 	CPUUsage                string
 	CPUUsageValue           *float64
+	CPURequest              string
+	CPURequestValue         *float64
+	CPULimit                string
+	CPULimitValue           *float64
 	CPURequestRatio         string
 	CPURequestRatioValue    *float64
 	CPULimitRatio           string
@@ -332,6 +336,10 @@ type reportWorkloadRowViewModel struct {
 	Memory                  string
 	MemoryUsage             string
 	MemoryUsageValue        *float64
+	MemoryRequest           string
+	MemoryRequestValue      *float64
+	MemoryLimit             string
+	MemoryLimitValue        *float64
 	MemoryRequestRatio      string
 	MemoryRequestRatioValue *float64
 	MemoryLimitRatio        string

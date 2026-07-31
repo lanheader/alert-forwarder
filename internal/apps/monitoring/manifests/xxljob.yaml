@@ -1,0 +1,56 @@
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: xxljob
+  labels:
+    app.kubernetes.io/name: xxljob
+    app.kubernetes.io/managed-by: alert-forwarder
+    alert-forwarder.e6yun.com/application: xxljob
+spec:
+  type: "{{APP_PARAM:service_type}}"
+  selector:
+    app.kubernetes.io/name: xxljob
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xxljob
+  labels:
+    app.kubernetes.io/name: xxljob
+    app.kubernetes.io/managed-by: alert-forwarder
+    alert-forwarder.e6yun.com/application: xxljob
+spec:
+  replicas: "{{APP_PARAM:replicas}}"
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: xxljob
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: xxljob
+        app.kubernetes.io/managed-by: alert-forwarder
+        alert-forwarder.e6yun.com/application: xxljob
+    spec:
+      containers:
+        - name: xxljob
+          image: "{{APP_PARAM:image}}"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_HOST
+              value: "{{APP_PARAM:db_host}}"
+            - name: DB_NAME
+              value: "{{APP_PARAM:db_name}}"
+            - name: DB_USR
+              value: "{{APP_PARAM:db_user}}"
+            - name: DB_PSW
+              value: "{{APP_PARAM:db_password}}"
+            - name: DB_PORT
+              value: "{{APP_PARAM:db_port}}"
+          ports:
+            - name: http
+              containerPort: 8080

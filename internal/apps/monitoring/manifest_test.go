@@ -48,6 +48,7 @@ func TestRenderDefaultConfig(t *testing.T) {
 		"name: node_alerts_custom",
 		"alert: NodeDown",
 		"alert: MiddlewareInstanceDown",
+		"alert: MicroserviceMetricsEndpointDown",
 		"alert_forwarder_component_probe_success",
 		"alert: RedisMaxMemoryUsageHigh",
 	} {

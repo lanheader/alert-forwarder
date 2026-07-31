@@ -1,6 +1,6 @@
 # Alert Forwarder 快速部署清单
 # 更新日期：2026-07-31
-# 已验证镜像：docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073103
+# 已验证镜像：docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073104
 #
 # 首次部署前创建 Secret。本文件不会创建或覆盖 Secret，重复 apply 不会修改线上密钥：
 # kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
@@ -9,7 +9,7 @@
 #   --dry-run=client -o yaml | kubectl apply -f -
 #
 # 部署：
-# kubectl apply -f k8s/alert-forwarder-quick-deploy-v2026073103.yaml
+# kubectl apply -f k8s/alert-forwarder-quick-deploy-v2026073104.yaml
 # kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
 # kubectl -n logging port-forward service/alert-forwarder 8080:8080
 #
@@ -350,7 +350,7 @@ metadata:
   labels:
     app: alert-forwarder
   annotations:
-    alert-forwarder.e6yun.com/released-at: "2026-07-31T18:28:21+08:00"
+    alert-forwarder.e6yun.com/released-at: "2026-07-31T18:55:38+08:00"
 spec:
   replicas: 1
   selector:
@@ -369,7 +369,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: init-nginx-data
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073103
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073104
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -387,7 +387,7 @@ spec:
               mountPath: /data
       containers:
         - name: alert-forwarder
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073103
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073104
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:

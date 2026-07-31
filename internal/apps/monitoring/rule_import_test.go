@@ -1,6 +1,9 @@
 package monitoring
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestImportRuleGroupsPreservesCustomLabelsAndAnnotations(t *testing.T) {
 	raw := `groups:
@@ -76,8 +79,15 @@ func TestDefaultConfigUsesCompleteFormRuleGroups(t *testing.T) {
 	for _, group := range config.VictoriaMetrics.RuleGroups {
 		if group.Name == "microservice_alerts_reserved" {
 			foundReservedGroup = true
-			if group.Rules == nil {
-				t.Fatal("expected reserved microservice rules to be an empty array, not nil")
+			if len(group.Rules) != 1 {
+				t.Fatalf("expected one standard microservice availability rule, got %d", len(group.Rules))
+			}
+			rule := group.Rules[0]
+			if rule.Name != "MicroserviceMetricsEndpointDown" || rule.Severity != "warning" || rule.For != "5m" {
+				t.Fatalf("unexpected microservice availability rule: %#v", rule)
+			}
+			if !strings.Contains(rule.Expr, `job="spring-boot-microservices"`) || !strings.Contains(rule.Expr, `category="microservice"`) {
+				t.Fatalf("microservice availability rule is not properly scoped: %s", rule.Expr)
 			}
 		}
 		ruleCount += len(group.Rules)
@@ -87,8 +97,8 @@ func TestDefaultConfigUsesCompleteFormRuleGroups(t *testing.T) {
 			}
 		}
 	}
-	if ruleCount != 28 {
-		t.Fatalf("expected 28 default form rules, got %d", ruleCount)
+	if ruleCount != 29 {
+		t.Fatalf("expected 29 default form rules, got %d", ruleCount)
 	}
 	if nodeDownCount != 2 {
 		t.Fatalf("expected warning and critical NodeDown rules, got %d", nodeDownCount)

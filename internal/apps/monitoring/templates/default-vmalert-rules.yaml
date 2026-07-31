@@ -533,10 +533,19 @@ groups:
 
   - name: microservice_alerts_reserved
     interval: 30s
-    rules: []
+    rules:
+      - alert: MicroserviceMetricsEndpointDown
+        expr: up{job="spring-boot-microservices", category="microservice", workload_type="microservice"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          dimension: microservice
+        annotations:
+          summary: 微服务 {{ $labels.app }} 监控接口无法采集
+          description: vmagent 已连续 5 分钟无法抓取命名空间 {{ $labels.namespace }} 中 Pod {{ $labels.pod }}（{{ $labels.instance }}）的 8080/actuator/prometheus，请检查应用监听端口、Actuator 暴露配置、Pod 状态和网络连通性。
 
 # 预留说明
-# 1. 微服务 JVM / HTTP / 线程池 / GC 规则后续统一放到 microservice_alerts_reserved 组里扩展。
+# 1. 微服务 JVM / HTTP / 线程池 / GC 规则统一放到 microservice_alerts_reserved 组里扩展。
 # 2. 未来微服务规则表达式必须固定加筛选：
 #    job="spring-boot-microservices"
 # 3. 如果 nacos / apollo / xxljob 也通过 spring-boot-microservices 暴露指标，

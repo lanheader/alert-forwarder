@@ -29,10 +29,14 @@ const (
 )
 
 type Client struct {
-	HTTPClient *http.Client
-	Now        func() time.Time
-	Timeout    time.Duration
-	TLS        TLSOptions
+	HTTPClient  *http.Client
+	Now         func() time.Time
+	Timeout     time.Duration
+	TLS         TLSOptions
+	limiter     webhookRateLimiter
+	sleep       func(context.Context, time.Duration) error
+	minInterval time.Duration
+	retryDelays []time.Duration
 }
 
 type TLSOptions struct {
@@ -72,22 +76,6 @@ func (c *Client) Send(ctx context.Context, receiver config.ReceiverConfig, paylo
 		return fmt.Errorf("receiver webhook is required")
 	}
 
-	requestPayload, err := c.buildPayload(receiver, payload)
-	if err != nil {
-		return err
-	}
-
-	body, err := json.Marshal(requestPayload)
-	if err != nil {
-		return fmt.Errorf("marshal feishu payload: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, receiver.Webhook, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build feishu request: invalid webhook URL")
-	}
-	req.Header.Set("Content-Type", "application/json")
-
 	httpClient := c.httpClient()
 	if strings.TrimSpace(receiver.Timeout) != "" || receiver.InsecureSkipVerify || strings.TrimSpace(receiver.CAFile) != "" {
 		timeout := c.timeout()
@@ -104,18 +92,72 @@ func (c *Client) Send(ctx context.Context, receiver config.ReceiverConfig, paylo
 		}).httpClient()
 	}
 
+	gate := c.limiter.gate(receiver.Webhook)
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+
+	retryDelays := c.effectiveRetryDelays()
+	for attempt := 0; ; attempt++ {
+		if err := c.waitForRequestSlot(ctx, gate); err != nil {
+			return err
+		}
+
+		rateLimited, retryAfter, err := c.sendOnce(ctx, httpClient, receiver, payload)
+		if err == nil {
+			return nil
+		}
+		if !rateLimited || attempt >= len(retryDelays) {
+			return err
+		}
+
+		delay := retryDelays[attempt]
+		if retryAfter > delay {
+			delay = retryAfter
+		}
+		if sleepErr := c.sleepContext(ctx, delay); sleepErr != nil {
+			return fmt.Errorf("wait before retrying feishu webhook: %w", sleepErr)
+		}
+	}
+}
+
+func (c *Client) sendOnce(
+	ctx context.Context,
+	httpClient *http.Client,
+	receiver config.ReceiverConfig,
+	payload map[string]any,
+) (bool, time.Duration, error) {
+	requestPayload, err := c.buildPayload(receiver, payload)
+	if err != nil {
+		return false, 0, err
+	}
+	body, err := json.Marshal(requestPayload)
+	if err != nil {
+		return false, 0, fmt.Errorf("marshal feishu payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, receiver.Webhook, bytes.NewReader(body))
+	if err != nil {
+		return false, 0, fmt.Errorf("build feishu request: invalid webhook URL")
+	}
+	req.Header.Set("Content-Type", "application/json")
+
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("send feishu request to %s: %s", redact.URL(receiver.Webhook), redact.ErrorText(err, receiver.Webhook, receiver.Secret))
+		return false, 0, fmt.Errorf("send feishu request to %s: %s", redact.URL(receiver.Webhook), redact.ErrorText(err, receiver.Webhook, receiver.Secret))
 	}
 	defer resp.Body.Close()
 
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	responseText := strings.TrimSpace(string(respBody))
+	rateLimited := isRateLimitedResponse(resp.StatusCode, responseText)
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("feishu webhook returned %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
+		return rateLimited, parseRetryAfter(resp.Header, time.Now()), fmt.Errorf("feishu webhook returned %s: %s", resp.Status, responseText)
+	}
+	if responseErr := feishuResponseError(responseText); responseErr != nil {
+		return rateLimited, parseRetryAfter(resp.Header, time.Now()), responseErr
 	}
 
-	return nil
+	return false, 0, nil
 }
 
 func (c *Client) httpClient() *http.Client {

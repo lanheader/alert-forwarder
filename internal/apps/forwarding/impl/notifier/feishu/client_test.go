@@ -69,6 +69,81 @@ func TestSendReturnsErrorOnNon2xx(t *testing.T) {
 	}
 }
 
+func TestSendRetriesFeishuRateLimitResponse(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		if attempts < 3 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":9499,"msg":"too many request","data":{}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":0,"msg":"success"}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client(), 0, TLSOptions{})
+	client.minInterval = -1
+	client.retryDelays = []time.Duration{time.Second, 2 * time.Second}
+	var delays []time.Duration
+	client.sleep = func(_ context.Context, delay time.Duration) error {
+		delays = append(delays, delay)
+		return nil
+	}
+
+	err := client.Send(context.Background(), config.ReceiverConfig{Webhook: server.URL}, map[string]any{"msg_type": "interactive"})
+	if err != nil {
+		t.Fatalf("expected rate-limited request to recover, got %v", err)
+	}
+	if attempts != 3 {
+		t.Fatalf("expected 3 attempts, got %d", attempts)
+	}
+	if len(delays) != 2 || delays[0] != time.Second || delays[1] != 2*time.Second {
+		t.Fatalf("unexpected retry delays: %v", delays)
+	}
+}
+
+func TestSendDoesNotRetryNonRateLimitBadRequest(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":19024,"msg":"invalid signature"}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client(), 0, TLSOptions{})
+	client.minInterval = -1
+	client.retryDelays = []time.Duration{time.Millisecond}
+	client.sleep = func(context.Context, time.Duration) error {
+		t.Fatal("non-rate-limit errors must not be retried")
+		return nil
+	}
+
+	err := client.Send(context.Background(), config.ReceiverConfig{Webhook: server.URL}, map[string]any{"msg_type": "interactive"})
+	if err == nil || !strings.Contains(err.Error(), "invalid signature") {
+		t.Fatalf("expected signature error, got %v", err)
+	}
+	if attempts != 1 {
+		t.Fatalf("expected one attempt, got %d", attempts)
+	}
+}
+
+func TestSendTreatsSuccessfulHTTPErrorCodeAsFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":19024,"msg":"invalid signature"}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client(), 0, TLSOptions{})
+	client.minInterval = -1
+	err := client.Send(context.Background(), config.ReceiverConfig{Webhook: server.URL}, map[string]any{"msg_type": "interactive"})
+	if err == nil || !strings.Contains(err.Error(), "code 19024") {
+		t.Fatalf("expected feishu response code error, got %v", err)
+	}
+}
+
 func TestSendSignsPayloadWhenSecretPresent(t *testing.T) {
 	const (
 		secret       = "demo-secret"

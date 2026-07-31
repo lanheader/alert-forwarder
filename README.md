@@ -234,6 +234,7 @@ storage:
 - 可同时启用多个默认接收器，作为未单独选择渠道时的兜底通知配置
 - 每套告警配置可按命名空间选择一个或多个接收器
 - 告警配置选择的接收器不可用时，会回退到当前已启用的默认接收器
+- 同一飞书 Webhook 会串行节流发送；遇到 `9499` 或 HTTP `429` 时按 1s、2s、4s 自动退避重试
 - 接收器保存后立即生效，配置持久化在 SQLite 的 `runtime_settings` 中
 
 ## 本地运行
@@ -451,7 +452,7 @@ kubectl -n logging delete deployment/alert-forwarder service/alert-forwarder con
 kubectl apply -k alert-forwarder/k8s/
 ```
 
-与当前线上版本一致的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073107.yaml`](k8s/alert-forwarder-quick-deploy-v2026073107.yaml)。新部署仍建议优先使用上面的集群内或外部集群清单，以便明确 Kubernetes 权限来源。
+与当前线上版本一致的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073108.yaml`](k8s/alert-forwarder-quick-deploy-v2026073108.yaml)。新部署仍建议优先使用上面的集群内或外部集群清单，以便明确 Kubernetes 权限来源。
 
 该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
 

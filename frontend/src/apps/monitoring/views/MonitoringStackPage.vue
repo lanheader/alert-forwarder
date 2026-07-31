@@ -748,34 +748,17 @@
       </template>
     </el-drawer>
 
-    <el-dialog v-model="installDialogVisible" :title="installDialogTitle" width="520px">
-      <div class="application-install-dialog">
-        <p class="help-text">{{ installDialogHelpText }}</p>
-        <el-form label-position="top">
-          <el-form-item label="目标环境">
-            <el-select v-model="installTarget.environment" placeholder="选择环境">
-              <el-option
-                v-for="item in commonEnvironmentOptions"
-                :key="item.key"
-                :label="item.label"
-                :value="item.key"
-              />
-            </el-select>
-          </el-form-item>
-          <el-alert
-            v-if="installEnvironmentSummary"
-            type="info"
-            :closable="false"
-            :title="`命名空间：${installEnvironmentSummary.namespace || '未配置'}`"
-            :description="installEnvironmentSummary.description"
-          />
-        </el-form>
-      </div>
-      <template #footer>
-        <el-button @click="installDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="installSubmitting" @click="confirmEnvironmentAction">{{ installDialogConfirmText }}</el-button>
-      </template>
-    </el-dialog>
+    <InstallDialog
+      v-model="installDialogVisible"
+      v-model:environment="installTarget.environment"
+      :title="installDialogTitle"
+      :help-text="installDialogHelpText"
+      :environment-options="commonEnvironmentOptions"
+      :environment-summary="installEnvironmentSummary"
+      :submitting="installSubmitting"
+      :confirm-text="installDialogConfirmText"
+      @confirm="confirmEnvironmentAction"
+    />
 
     <input ref="yamlUploadInput" type="file" accept=".yaml,.yml,text/yaml,text/plain" class="application-upload-input" @change="handleYAMLFileChange" />
     <input ref="directoryUploadInput" type="file" webkitdirectory directory multiple class="application-upload-input" @change="handleDirectoryFileChange" />
@@ -788,8 +771,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { apiGet, apiPost } from '../../../api/client'
 import CodeEditorField from '../../../components/CodeEditorField.vue'
 import SectionCard from '../../../components/SectionCard.vue'
+import { useCommonEnvironment } from '../composables/useCommonEnvironment'
+import { useApplicationEditor } from '../composables/useApplicationEditor'
+import { useApplicationSpec } from '../composables/useApplicationSpec'
+import { useInstallActions } from '../composables/useInstallActions'
+import { useYAMLImport } from '../composables/useYAMLImport'
+import InstallDialog from '../components/InstallDialog.vue'
 import {
-  buildLegacyCommonEnvironment,
   clone,
   deploymentOperationText,
   deploymentStatusText,
@@ -799,20 +787,17 @@ import {
   formatImportedName,
   isYAMLFile,
   joinImportGroupFiles,
-  normalizeCommonEnvironmentDraft,
   normalizeImportStem,
   normalizeKey,
   normalizeManifest,
   normalizeOptionValues,
   parseMultilineList,
   readCommonEnvironmentProfiles,
-  resolveRegistryImage,
   sanitizeCommonEnvironmentDrafts
 } from '../lib/stackCatalog'
 
 const loading = ref(false)
 const checking = ref(false)
-const bulkInstalling = ref(false)
 const configSaving = ref(false)
 const commonSaving = ref(false)
 const configVisible = ref(false)
@@ -820,21 +805,10 @@ const manifestVisible = ref(false)
 const manifestLoading = ref(false)
 const manifestSaving = ref(false)
 const manifestValidating = ref(false)
-const applicationEditorVisible = ref(false)
-const appSaving = ref(false)
-const appValidating = ref(false)
-const parameterizing = ref(false)
-const importingDirectory = ref(false)
 const deletingApp = ref(false)
-const installDialogVisible = ref(false)
-const installSubmitting = ref(false)
 const pageTab = ref('monitoring')
 const manifestUsesGenerated = ref(true)
 const manifestEditor = ref('')
-const operatingKey = ref('')
-const operatingGroupKey = ref('')
-const yamlUploadInput = ref(null)
-const directoryUploadInput = ref(null)
 const form = ref(null)
 const catalog = ref({})
 const stackStatus = ref(null)
@@ -843,37 +817,50 @@ const namespaceOptions = ref([])
 const storageClasses = ref([])
 const activeMonitoringApp = ref(null)
 const activeManifestApp = ref(null)
-const applicationEditor = ref(null)
-const lastSelectedCommonEnvironment = ref('')
-const installTarget = reactive({
-  item: null,
-  items: [],
-  label: '',
-  mode: 'install',
-  subject: 'application',
-  busyKey: '',
-  isApplication: true,
-  environment: ''
-})
-const commonConfig = reactive({
-  selectedEnvironment: '',
-  environments: [],
-  environmentName: '',
-  namespace: '',
-  controlPlaneURL: '',
-  imageRegistry: '',
-  imagePullSecret: '',
-  storageClass: '',
-  serviceType: 'ClusterIP',
-  dbHost: '',
-  dbPort: '3306',
-  dbUser: 'root',
-  dbPassword: '',
-  nacosDBName: 'nacos',
-  xxlJobDBName: 'xxl_job',
-  apolloConfigDBName: 'apolloconfigdb',
-  apolloPortalDBName: 'apolloportaldb'
-})
+const {
+  commonConfig,
+  lastSelectedCommonEnvironment,
+  commonEnvironmentOptions,
+  syncSelectedCommonEnvironmentDraft,
+  loadSelectedCommonEnvironmentDraft,
+  handleCommonEnvironmentChange,
+  addCommonEnvironment,
+  removeCommonEnvironment,
+  resolveConfiguredCommonEnvironment,
+  buildCommonConfigPayload,
+  applyCommonConfigToPayload,
+  applyCommonEnvironmentToPayload
+} = useCommonEnvironment()
+
+const {
+  resolveApplicationSpec,
+  resolveSharedApplicationValues,
+  mergeApplicationSpec,
+  compactApplicationSpec,
+  mergeApplicationParameters,
+  shouldDropLegacyBuiltinParameter,
+  shouldUseCatalogManifest,
+  countEnabledApplications
+} = useApplicationSpec({ form, catalog, resolveConfiguredCommonEnvironment })
+
+const {
+  applicationEditorVisible,
+  appSaving,
+  appValidating,
+  parameterizing,
+  applicationEditor,
+  applicationEditorTitle,
+  applicationEditorVisibleParameters,
+  nginxConfigParameter,
+  openStandardEditor,
+  openCustomEditor,
+  addParameterRow,
+  removeParameterRow,
+  parameterizeEditorYAML,
+  validateApplicationEditor,
+  saveApplicationEditor,
+  deleteCurrentEditorApplication
+} = useApplicationEditor({ form, resolveApplicationSpec, loadData, deleteCustomApplication })
 
 const state = reactive({
   active_revision_id: 0,
@@ -1050,6 +1037,47 @@ const enabledMonitoringCount = computed(() => monitoringItems.filter((item) => i
 const enabledApplicationCount = computed(() => countEnabledApplications(form.value))
 const enabledResourceCount = computed(() => enabledMonitoringCount.value + enabledApplicationCount.value)
 const allMonitoringInstalled = computed(() => monitoringItems.every(isMonitoringInstalled))
+const {
+  installDialogVisible,
+  installSubmitting,
+  bulkInstalling,
+  operatingKey,
+  operatingGroupKey,
+  installTarget,
+  installEnvironmentSummary,
+  installDialogTitle,
+  installDialogConfirmText,
+  installDialogHelpText,
+  openInstallAllMonitoringDialog,
+  installMonitoringGroup,
+  installMonitoringItem,
+  openInstallDialog,
+  openUninstallDialog,
+  confirmEnvironmentAction,
+  enabledDeploymentCount
+} = useInstallActions({
+  form,
+  monitoringItems,
+  commonConfig,
+  syncSelectedCommonEnvironmentDraft,
+  applyCommonConfigToPayload,
+  applyCommonEnvironmentToPayload,
+  resolveApplicationSpec,
+  compactApplicationSpec,
+  countEnabledApplications,
+  loadData
+})
+
+const {
+  yamlUploadInput,
+  directoryUploadInput,
+  importingDirectory,
+  triggerYAMLUpload,
+  triggerDirectoryUpload,
+  handleYAMLFileChange,
+  handleDirectoryFileChange
+} = useYAMLImport({ applicationEditor, form, catalog, resolveApplicationSpec, mergeApplicationSpec, loadData })
+
 const busy = computed(() => Boolean(
   operatingKey.value ||
   operatingGroupKey.value ||
@@ -1098,77 +1126,11 @@ const customApplications = computed(() => {
     .sort((left, right) => (left.name || left.key).localeCompare(right.name || right.key, 'zh-CN'))
 })
 
-const applicationEditorTitle = computed(() => {
-  if (!applicationEditor.value) {
-    return '应用配置'
-  }
-  if (applicationEditor.value.builtIn) {
-    return `${applicationEditor.value.name || applicationEditor.value.key} 标准模板`
-  }
-  return applicationEditor.value.isNew ? '新增自定义应用' : `编辑 ${applicationEditor.value.name || applicationEditor.value.key}`
-})
-
 const activeManifestTitle = computed(() => {
   if (!activeManifestApp.value) {
     return ''
   }
   return activeManifestApp.value.label || activeManifestApp.value.name || activeManifestApp.value.key || ''
-})
-
-const commonManagedParameterKeys = new Set([
-  'namespace',
-  'service_type',
-  'storage_class',
-  'db_host',
-  'db_port',
-  'db_user',
-  'db_password',
-  'image_registry',
-  'image_pull_secret',
-  'control_plane_url'
-])
-
-const appSpecificCommonManagedKeys = {
-  apollo: new Set(['config_db_name', 'portal_db_name']),
-  nacos: new Set(['db_name']),
-  xxljob: new Set(['db_name'])
-}
-
-function isCommonManagedBuiltInParameter(applicationKey, parameterKey) {
-  const normalizedAppKey = String(applicationKey || '').trim()
-  const normalizedKey = String(parameterKey || '').trim()
-  if (!normalizedAppKey || !normalizedKey) {
-    return false
-  }
-  if (normalizedAppKey === 'nginx' && normalizedKey === 'config_default_conf') {
-    return true
-  }
-  if (commonManagedParameterKeys.has(normalizedKey)) {
-    return true
-  }
-  return Boolean(appSpecificCommonManagedKeys[normalizedAppKey]?.has(normalizedKey))
-}
-
-const applicationEditorVisibleParameters = computed(() => {
-  const rows = applicationEditor.value?.parameters || []
-  return rows
-    .map((item, index) => {
-      item.__editorIndex = index
-      return item
-    })
-    .filter((item) => {
-      if (!applicationEditor.value?.builtIn) {
-        return true
-      }
-      return !isCommonManagedBuiltInParameter(applicationEditor.value?.key, item?.key)
-    })
-})
-
-const nginxConfigParameter = computed(() => {
-  if (!applicationEditor.value?.builtIn || applicationEditor.value?.key !== 'nginx') {
-    return null
-  }
-  return applicationEditor.value.parameters.find((item) => String(item?.key || '').trim() === 'config_default_conf') || null
 })
 
 const clusterCheckState = computed(() => {
@@ -1197,226 +1159,6 @@ const statusText = computed(() => {
   }
   return '部分组件待就绪'
 })
-
-const commonEnvironmentOptions = computed(() => commonConfig.environments.map((item, index) => ({
-  key: item.key,
-  label: item.key === commonConfig.selectedEnvironment
-    ? (commonConfig.environmentName || item.name || `环境 ${index + 1}`)
-    : (item.name || `环境 ${index + 1}`)
-})))
-
-const installEnvironmentSummary = computed(() => {
-  const environment = commonConfig.environments.find((item) => item.key === installTarget.environment)
-  if (!environment) {
-    return null
-  }
-  const details = []
-  if (environment.serviceType) {
-    details.push(`Service 类型：${environment.serviceType}`)
-  }
-  if (environment.dbHost) {
-    details.push(`数据库：${environment.dbHost}${environment.dbPort ? `:${environment.dbPort}` : ''}`)
-  }
-  return {
-    namespace: environment.namespace || '',
-    description: details.join('；') || '安装时会自动套用该环境的公共参数。'
-  }
-})
-
-const installDialogTitle = computed(() => installTarget.mode === 'uninstall' ? '选择卸载环境' : '选择部署环境')
-
-const installDialogConfirmText = computed(() => installTarget.mode === 'uninstall' ? '确认卸载' : '确认安装/更新')
-
-const installDialogHelpText = computed(() => {
-  if (installTarget.mode === 'uninstall') {
-    return '同一套模板可能部署在多个环境。这里选择本次要卸载的目标环境，只会删除该环境下选中的资源。'
-  }
-  if (installTarget.subject === 'monitoring') {
-    return '监控套件模板可以复用到不同环境。这里选择本次安装或更新的目标环境，命名空间和公共参数会自动取该环境配置。'
-  }
-  return '同一套应用目录可以复用到不同环境。这里选择本次安装或更新的目标环境，命名空间和公共数据库参数会自动取该环境配置。'
-})
-
-function syncSelectedCommonEnvironmentDraft(key = lastSelectedCommonEnvironment.value || commonConfig.selectedEnvironment) {
-  if (!key) {
-    return
-  }
-  const index = commonConfig.environments.findIndex((item) => item.key === key)
-  if (index < 0) {
-    return
-  }
-  commonConfig.environments.splice(index, 1, normalizeCommonEnvironmentDraft({
-    ...commonConfig.environments[index],
-    name: commonConfig.environmentName,
-    namespace: commonConfig.namespace,
-    controlPlaneURL: commonConfig.controlPlaneURL,
-    imageRegistry: commonConfig.imageRegistry,
-    imagePullSecret: commonConfig.imagePullSecret,
-    storageClass: commonConfig.storageClass,
-    serviceType: commonConfig.serviceType,
-    dbHost: commonConfig.dbHost,
-    dbPort: commonConfig.dbPort,
-    dbUser: commonConfig.dbUser,
-    dbPassword: commonConfig.dbPassword,
-    nacosDBName: commonConfig.nacosDBName,
-    xxlJobDBName: commonConfig.xxlJobDBName,
-    apolloConfigDBName: commonConfig.apolloConfigDBName,
-    apolloPortalDBName: commonConfig.apolloPortalDBName
-  }))
-}
-
-function loadSelectedCommonEnvironmentDraft(key = commonConfig.selectedEnvironment) {
-  if (!commonConfig.environments.length) {
-    return
-  }
-  const environment = commonConfig.environments.find((item) => item.key === key) || commonConfig.environments[0]
-  commonConfig.selectedEnvironment = environment.key
-  lastSelectedCommonEnvironment.value = environment.key
-  Object.assign(commonConfig, {
-    environmentName: environment.name,
-    namespace: environment.namespace,
-    controlPlaneURL: environment.controlPlaneURL,
-    imageRegistry: environment.imageRegistry,
-    imagePullSecret: environment.imagePullSecret,
-    storageClass: environment.storageClass,
-    serviceType: environment.serviceType || 'ClusterIP',
-    dbHost: environment.dbHost,
-    dbPort: environment.dbPort || '3306',
-    dbUser: environment.dbUser || 'root',
-    dbPassword: environment.dbPassword,
-    nacosDBName: environment.nacosDBName || 'nacos',
-    xxlJobDBName: environment.xxlJobDBName || 'xxl_job',
-    apolloConfigDBName: environment.apolloConfigDBName || 'apolloconfigdb',
-    apolloPortalDBName: environment.apolloPortalDBName || 'apolloportaldb'
-  })
-}
-
-function buildEnvironmentDraft(name = '') {
-  return normalizeCommonEnvironmentDraft({
-    key: normalizeKey(name) || `environment-${Date.now()}`,
-    name: name || `环境 ${commonConfig.environments.length + 1}`,
-    serviceType: 'ClusterIP'
-  }, {
-    dbPort: '3306',
-    dbUser: 'root',
-    nacosDBName: 'nacos',
-    xxlJobDBName: 'xxl_job',
-    apolloConfigDBName: 'apolloconfigdb',
-    apolloPortalDBName: 'apolloportaldb'
-  })
-}
-
-function handleCommonEnvironmentChange(nextKey) {
-  syncSelectedCommonEnvironmentDraft(lastSelectedCommonEnvironment.value)
-  loadSelectedCommonEnvironmentDraft(nextKey)
-}
-
-function addCommonEnvironment() {
-  syncSelectedCommonEnvironmentDraft()
-  const current = commonConfig.environments.find((item) => item.key === commonConfig.selectedEnvironment)
-  const draft = normalizeCommonEnvironmentDraft({
-    ...(current || buildEnvironmentDraft()),
-    key: '',
-    name: `环境 ${commonConfig.environments.length + 1}`
-  })
-  commonConfig.environments = sanitizeCommonEnvironmentDrafts([...commonConfig.environments, draft])
-  const next = commonConfig.environments[commonConfig.environments.length - 1]
-  loadSelectedCommonEnvironmentDraft(next.key)
-}
-
-function removeCommonEnvironment() {
-  if (commonConfig.environments.length <= 1) {
-    ElMessage.warning('至少保留一套环境配置')
-    return
-  }
-  syncSelectedCommonEnvironmentDraft()
-  const index = commonConfig.environments.findIndex((item) => item.key === commonConfig.selectedEnvironment)
-  if (index < 0) {
-    return
-  }
-  commonConfig.environments.splice(index, 1)
-  const fallback = commonConfig.environments[Math.max(0, index - 1)] || commonConfig.environments[0]
-  loadSelectedCommonEnvironmentDraft(fallback.key)
-}
-
-function resolveConfiguredCommonEnvironment(common = {}, key = '') {
-  const environments = Array.isArray(common?.environments) && common.environments.length
-    ? common.environments
-    : [buildLegacyCommonEnvironment({ stack: { common, namespace: common?.default_namespace || '' } })]
-  const selectedKey = key || common?.selected_environment
-  return environments.find((item) => String(item.key || '').trim() === String(selectedKey || '').trim())
-    || environments[0]
-    || null
-}
-
-function buildCommonConfigPayload() {
-  syncSelectedCommonEnvironmentDraft()
-  const environments = sanitizeCommonEnvironmentDrafts(commonConfig.environments)
-  const selectedEnvironment = environments.find((item) => item.key === commonConfig.selectedEnvironment)?.key || environments[0]?.key || ''
-  const active = environments.find((item) => item.key === selectedEnvironment) || environments[0] || buildEnvironmentDraft('默认环境')
-  commonConfig.environments = environments
-  commonConfig.selectedEnvironment = selectedEnvironment
-  lastSelectedCommonEnvironment.value = selectedEnvironment
-  return {
-    selected_environment: selectedEnvironment,
-    environments: environments.map((item) => ({
-      key: item.key,
-      name: item.name,
-      namespace: item.namespace,
-      control_plane_url: item.controlPlaneURL,
-      image_registry: item.imageRegistry,
-      image_pull_secret: item.imagePullSecret,
-      storage_class: item.storageClass,
-      service_type: item.serviceType,
-      database: {
-        host: item.dbHost,
-        port: item.dbPort,
-        user: item.dbUser,
-        password: item.dbPassword,
-        nacos_db_name: item.nacosDBName,
-        xxljob_db_name: item.xxlJobDBName,
-        apollo_config_db_name: item.apolloConfigDBName,
-        apollo_portal_db_name: item.apolloPortalDBName
-      }
-    })),
-    default_namespace: active.namespace,
-    database: {
-      host: active.dbHost,
-      port: active.dbPort,
-      user: active.dbUser,
-      password: active.dbPassword,
-      nacos_db_name: active.nacosDBName,
-      xxljob_db_name: active.xxlJobDBName,
-      apollo_config_db_name: active.apolloConfigDBName,
-      apollo_portal_db_name: active.apolloPortalDBName
-    }
-  }
-}
-
-function applyCommonConfigToPayload(target) {
-  const payload = buildCommonConfigPayload()
-  target.stack.common = payload
-  const active = resolveConfiguredCommonEnvironment(payload, payload.selected_environment)
-  if (active) {
-    target.stack.control_plane_url = active.control_plane_url || ''
-    target.stack.image_registry = active.image_registry || ''
-    target.stack.image_pull_secret = active.image_pull_secret || ''
-    target.stack.storage_class = active.storage_class || ''
-    target.stack.service_type = active.service_type || 'ClusterIP'
-  }
-  return payload
-}
-
-function applyCommonEnvironmentToPayload(target, environmentKey) {
-  const environment = resolveConfiguredCommonEnvironment(target?.stack?.common, environmentKey)
-  if (!environment) {
-    return null
-  }
-  target.stack.common.selected_environment = environment.key
-  target.stack.common.default_namespace = environment.namespace || ''
-  target.stack.common.database = clone(environment.database || {})
-  return environment
-}
 
 function normalizeState(payload) {
   state.active_revision_id = payload.active_revision_id || 0
@@ -1498,193 +1240,6 @@ function ensureMonitoringComponentSpecForSave(item, config = form.value) {
   spec.parameters ||= []
   spec.values ||= {}
   return spec
-}
-
-function resolveApplicationSpec(key, config = form.value) {
-  const saved = config?.stack?.applications?.[key]
-  const base = catalog.value[key]
-  if (base) {
-    return mergeApplicationSpec(base, saved, config)
-  }
-  return saved ? mergeApplicationSpec(saved, saved, config) : null
-}
-
-function resolveSharedApplicationValues(applicationKey, config = form.value) {
-  const environment = resolveConfiguredCommonEnvironment(config?.stack?.common)
-  const database = environment?.database || {}
-  const values = {}
-  if (environment?.namespace) values.namespace = environment.namespace
-  if (environment?.service_type) values.service_type = environment.service_type
-  if (environment?.storage_class) values.storage_class = environment.storage_class
-  if (environment?.control_plane_url) values.control_plane_url = environment.control_plane_url
-  if (environment?.image_registry) values.image_registry = environment.image_registry
-  if (environment?.image_pull_secret) values.image_pull_secret = environment.image_pull_secret
-  const spec = catalog.value[applicationKey] || config?.stack?.applications?.[applicationKey]
-  ;(spec?.parameters || []).forEach((item) => {
-    const key = String(item?.key || '').trim()
-    if (!key || (key !== 'image' && !key.endsWith('_image'))) {
-      return
-    }
-    const current = config?.stack?.applications?.[applicationKey]?.values?.[key] || spec?.values?.[key] || item?.default || ''
-    const resolved = resolveRegistryImage(environment?.image_registry, current)
-    if (resolved) {
-      values[key] = resolved
-    }
-  })
-  if (database.host) values.db_host = database.host
-  if (database.port) values.db_port = database.port
-  if (database.user) values.db_user = database.user
-  if (database.password) values.db_password = database.password
-  if (applicationKey === 'nacos' && database.nacos_db_name) {
-    values.db_name = database.nacos_db_name
-  }
-  if (applicationKey === 'xxljob' && database.xxljob_db_name) {
-    values.db_name = database.xxljob_db_name
-  }
-  if (applicationKey === 'apollo') {
-    if (database.apollo_config_db_name) values.config_db_name = database.apollo_config_db_name
-    if (database.apollo_portal_db_name) values.portal_db_name = database.apollo_portal_db_name
-  }
-  if (applicationKey === 'zkui' || applicationKey === 'storm') {
-    const namespace = environment?.namespace || config?.stack?.namespace || 'default'
-    values.zookeeper_address = [0, 1, 2]
-      .map((index) => `zookeeper-${index}.zookeeper-headless.${namespace}.svc.cluster.local:2181`)
-      .join(',')
-  }
-  return values
-}
-
-function mergeApplicationSpec(base, override, config = form.value) {
-  const merged = clone(base || {})
-  if (override) {
-    Object.assign(merged, clone(override))
-  }
-  merged.key = override?.key || base?.key || ''
-  merged.name = override?.name || base?.name || merged.key
-  merged.category = override?.category || base?.category || '自定义应用'
-  merged.description = override?.description || base?.description || ''
-  merged.built_in = override?.built_in ?? base?.built_in ?? false
-  merged.enabled = Boolean(override?.enabled ?? base?.enabled)
-  merged.manifest = shouldUseCatalogManifest(merged.key, override?.manifest)
-    ? (base?.manifest || '')
-    : (override?.manifest || base?.manifest || '')
-  merged.dependencies = Array.from(new Set([...(base?.dependencies || []), ...(override?.dependencies || [])].filter(Boolean)))
-  merged.parameters = mergeApplicationParameters(merged.key, base?.parameters || [], override?.parameters || [])
-  merged.shared_defaults = resolveSharedApplicationValues(merged.key, config)
-  merged.values = { ...(base?.values || {}), ...(merged.shared_defaults || {}), ...(override?.values || {}) }
-  return merged
-}
-
-function compactApplicationSpec(spec) {
-  const next = clone(spec || {})
-  const sharedDefaults = next.shared_defaults || {}
-  const parameterDefaults = Object.fromEntries((next.parameters || []).map((item) => [item.key, String(item.default ?? '').trim()]))
-  const values = {}
-  Object.entries(next.values || {}).forEach(([key, value]) => {
-    const currentValue = String(value ?? '').trim()
-    if (!currentValue) {
-      return
-    }
-    const sharedValue = String(sharedDefaults[key] ?? '').trim()
-    const parameterDefault = String(parameterDefaults[key] ?? '').trim()
-    if (currentValue !== sharedValue && currentValue !== parameterDefault) {
-      values[key] = currentValue
-    }
-  })
-  next.values = values
-  delete next.shared_defaults
-  return next
-}
-
-function mergeApplicationParameters(applicationKey, baseParameters, overrideParameters) {
-  const merged = []
-  const seen = new Map()
-  const allowed = new Set()
-
-  baseParameters.forEach((item) => {
-    if (!item?.key) return
-    allowed.add(item.key)
-    seen.set(item.key, clone(item))
-  })
-  overrideParameters.forEach((item) => {
-    if (!item?.key) return
-    if (!allowed.has(item.key)) {
-      if (shouldDropLegacyBuiltinParameter(applicationKey, item.key)) return
-      return
-    }
-    if (seen.has(item.key)) {
-      seen.set(item.key, { ...seen.get(item.key), ...clone(item) })
-      return
-    }
-    seen.set(item.key, clone(item))
-  })
-
-  baseParameters.forEach((item) => {
-    if (item?.key && seen.has(item.key)) {
-      merged.push(seen.get(item.key))
-      seen.delete(item.key)
-    }
-  })
-  overrideParameters.forEach((item) => {
-    if (item?.key && seen.has(item.key)) {
-      merged.push(seen.get(item.key))
-      seen.delete(item.key)
-    }
-  })
-  return merged
-}
-
-function shouldDropLegacyBuiltinParameter(applicationKey, key) {
-  if (applicationKey !== 'apollo') {
-    return false
-  }
-  return ['image', 'config_db', 'portal_db', 'db_password_secret', 'config_db_url', 'portal_db_url'].includes(String(key || '').trim())
-}
-
-function shouldUseCatalogManifest(key, overrideManifest) {
-  const raw = String(overrideManifest || '')
-  if (!raw.trim()) {
-    return true
-  }
-  if (key === 'apollo') {
-    return raw.includes('{{APP_PARAM:config_db_url}}')
-      || raw.includes('{{APP_PARAM:portal_db_url}}')
-      || raw.includes('apolloconfig/apollo-adminservice:2.3.0')
-      || raw.includes('apolloconfig/apollo-configservice:2.3.0')
-      || raw.includes('apolloconfig/apollo-portal:2.3.0')
-  }
-  if (key === 'nacos') {
-    return (raw.includes('{{APP_PARAM:nacos_servers}}')
-      || raw.includes('MYSQL_SERVICE_HOST')
-      || raw.includes('MYSQL_SERVICE_PASSWORD'))
-      && !raw.includes('configMapKeyRef')
-  }
-  if (key === 'rabbitmq') {
-    return !raw.includes('rabbitmq-headless') || !raw.includes('15692')
-  }
-  if (key === 'redis') {
-    return !raw.includes('redis-headless')
-  }
-  if (key === 'zookeeper') {
-    return !raw.includes('zookeeper-headless') || !raw.includes('/start-zookeeper')
-  }
-  if (key === 'nginx') {
-    return !raw.includes('{{APP_PARAM:config_default_conf}}')
-  }
-  if (key === 'storm') {
-    return !raw.includes('storm-nimbus-headless') || !raw.includes('storm-config')
-  }
-  if (key === 'xxljob') {
-    return raw.includes('name: PARAMS')
-  }
-  return false
-}
-
-function countEnabledApplications(config) {
-  if (!config?.stack?.applications) {
-    return 0
-  }
-  return Object.values(config.stack.applications).filter((item) => item?.enabled).length
 }
 
 function dependencyText(dependencies = []) {
@@ -1950,340 +1505,6 @@ async function saveMonitoringManifest() {
   }
 }
 
-function openInstallAllMonitoringDialog() {
-  openMonitoringActionDialog(monitoringItems, '监控套件', 'all', 'install')
-}
-
-function installMonitoringGroup(group) {
-  openMonitoringActionDialog(group.items, group.label, group.key, 'install')
-}
-
-function openMonitoringActionDialog(items, label, busyKey, mode) {
-  syncSelectedCommonEnvironmentDraft()
-  installTarget.item = null
-  installTarget.items = items || []
-  installTarget.label = label || '监控组件'
-  installTarget.mode = mode
-  installTarget.subject = 'monitoring'
-  installTarget.busyKey = busyKey || ''
-  installTarget.isApplication = false
-  installTarget.environment = commonConfig.selectedEnvironment || commonConfig.environments[0]?.key || ''
-  installDialogVisible.value = true
-}
-
-async function executeMonitoringCollection(items, label, busyKey, environmentKey, mode) {
-  const action = mode === 'uninstall' ? '卸载' : '安装/更新'
-  let succeeded = false
-  try {
-    if (busyKey === 'all') {
-      bulkInstalling.value = mode !== 'uninstall'
-    } else {
-      operatingGroupKey.value = busyKey
-    }
-    const next = clone(form.value)
-    applyCommonConfigToPayload(next)
-    const environment = applyCommonEnvironmentToPayload(next, environmentKey)
-    if (!environment) {
-      ElMessage.warning('请先选择可用的部署环境')
-      return
-    }
-    next.stack.namespace = environment.namespace || next.stack.namespace
-    if (mode !== 'uninstall' && !enabledDeploymentCount(next)) {
-      Object.keys(next.stack.modules).forEach((key) => {
-        next.stack.modules[key] = false
-      })
-    }
-    if (mode === 'uninstall') {
-      const payload = await apiPost('/api/web/monitoring/uninstall', {
-        config: next,
-        selection: { modules: (items || []).map((item) => item.key) },
-        purge_data: false
-      })
-      ElMessage.success(payload.message || `${label}${action}完成`)
-    } else {
-      items.forEach((item) => enableMonitoringModule(next, item))
-      const payload = await apiPost('/api/web/monitoring/install', {
-        config: next,
-        selection: { modules: collectMonitoringModuleKeys(items) },
-        change_summary: `${action}${label}（环境 ${environment.name || environment.key} / 命名空间 ${next.stack.namespace}）`
-      })
-      ElMessage.success(payload.message || `${label}${action}完成`)
-    }
-    succeeded = true
-    await loadData()
-  } catch (error) {
-    ElMessage.error(error.message || `${label}${action}失败`)
-  } finally {
-    bulkInstalling.value = false
-    operatingGroupKey.value = ''
-  }
-  return succeeded
-}
-
-async function installMonitoringItem(item) {
-  openMonitoringActionDialog([item], item.label, item.key, 'install')
-}
-
-function enableMonitoringModule(config, item) {
-  item.dependencies.forEach((dependencyKey) => {
-    const dependency = monitoringItems.find((candidate) => candidate.key === dependencyKey)
-    if (dependency) {
-      enableMonitoringModule(config, dependency)
-    }
-  })
-  config.stack.modules[item.key] = true
-}
-
-function enabledDeploymentCount(config) {
-  return monitoringItems.filter((item) => config?.stack?.modules?.[item.key]).length + countEnabledApplications(config)
-}
-
-function collectMonitoringModuleKeys(items) {
-  const selected = new Set()
-  const visit = (key) => {
-    const normalizedKey = String(key || '').trim()
-    if (!normalizedKey || selected.has(normalizedKey)) {
-      return
-    }
-    const dependency = monitoringItems.find((candidate) => candidate.key === normalizedKey)
-    ;(dependency?.dependencies || []).forEach(visit)
-    selected.add(normalizedKey)
-  }
-  ;(items || []).forEach((item) => visit(item?.key))
-  return Array.from(selected)
-}
-
-function collectApplicationInstallKeys(key, config = form.value, seen = new Set()) {
-  const normalizedKey = String(key || '').trim()
-  if (!normalizedKey || seen.has(normalizedKey)) {
-    return Array.from(seen)
-  }
-  const spec = resolveApplicationSpec(normalizedKey, config)
-  if (!spec) {
-    return Array.from(seen)
-  }
-  ;(spec.dependencies || []).forEach((dependencyKey) => collectApplicationInstallKeys(dependencyKey, config, seen))
-  seen.add(normalizedKey)
-  return Array.from(seen)
-}
-
-function openStandardEditor(key) {
-  const spec = resolveApplicationSpec(key)
-  if (!spec) {
-    return
-  }
-  applicationEditor.value = toApplicationEditor(spec, {
-    builtIn: true,
-    isNew: false,
-    originalKey: key,
-    sharedDefaults: spec.shared_defaults || {}
-  })
-  applicationEditorVisible.value = true
-}
-
-function openCustomEditor(key = '') {
-  if (key) {
-    const spec = resolveApplicationSpec(key)
-    if (!spec) {
-      return
-    }
-    applicationEditor.value = toApplicationEditor(spec, {
-      builtIn: false,
-      isNew: false,
-      originalKey: key,
-      sharedDefaults: spec.shared_defaults || {}
-    })
-  } else {
-    applicationEditor.value = {
-      originalKey: '',
-      builtIn: false,
-      isNew: true,
-      key: '',
-      name: '',
-      category: '自定义应用',
-      description: '',
-      enabled: false,
-      dependenciesText: '',
-      manifest: '',
-      parameters: [],
-      sharedDefaults: {}
-    }
-  }
-  applicationEditorVisible.value = true
-}
-
-function toApplicationEditor(spec, meta) {
-  const parameters = (spec.parameters || []).map((item) => ({
-    key: item.key || '',
-    label: item.label || '',
-    type: item.type || 'text',
-    description: item.description || '',
-    default: item.default || '',
-    required: Boolean(item.required),
-    value: spec.values?.[item.key] ?? item.default ?? ''
-  }))
-  return {
-    originalKey: meta.originalKey || spec.key || '',
-    builtIn: Boolean(meta.builtIn),
-    isNew: Boolean(meta.isNew),
-    key: spec.key || '',
-    name: spec.name || '',
-    category: spec.category || '自定义应用',
-    description: spec.description || '',
-    enabled: Boolean(spec.enabled),
-    dependenciesText: (spec.dependencies || []).join('\n'),
-    manifest: spec.manifest || '',
-    parameters,
-    sharedDefaults: clone(meta.sharedDefaults || {})
-  }
-}
-
-function addParameterRow() {
-  if (!applicationEditor.value) {
-    return
-  }
-  applicationEditor.value.parameters.push({
-    key: '',
-    label: '',
-    type: 'text',
-    description: '',
-    default: '',
-    required: false,
-    value: ''
-  })
-}
-
-function removeParameterRow(index) {
-  if (!applicationEditor.value) {
-    return
-  }
-  applicationEditor.value.parameters.splice(index, 1)
-}
-
-function buildApplicationSpecFromEditor(forceEnabled = false) {
-  const source = clone(applicationEditor.value)
-  const parameters = []
-  const values = {}
-
-  source.parameters.forEach((item) => {
-    const key = normalizeKey(item.key)
-    if (!key) {
-      return
-    }
-    const parameter = {
-      key,
-      label: (item.label || key).trim(),
-      type: (item.type || 'text').trim(),
-      description: (item.description || '').trim(),
-      default: (item.default || '').trim(),
-      required: Boolean(item.required)
-    }
-    parameters.push(parameter)
-    const currentValue = item.value == null ? '' : String(item.value).trim()
-    const sharedValue = String(source.sharedDefaults?.[key] || '').trim()
-    const parameterDefault = String(item.default || '').trim()
-    if (currentValue !== '' && currentValue !== sharedValue && currentValue !== parameterDefault) {
-      values[key] = currentValue
-    }
-  })
-
-  return {
-    key: normalizeKey(source.key),
-    name: (source.name || '').trim(),
-    category: (source.category || '').trim(),
-    description: (source.description || '').trim(),
-    built_in: Boolean(source.builtIn),
-    enabled: forceEnabled ? true : Boolean(source.enabled),
-    manifest: normalizeManifest(source.manifest),
-    parameters,
-    values,
-    dependencies: parseMultilineList(source.dependenciesText)
-  }
-}
-
-async function parameterizeEditorYAML() {
-  if (!applicationEditor.value?.manifest?.trim()) {
-    ElMessage.warning('请先粘贴或上传一份 YAML')
-    return
-  }
-  try {
-    parameterizing.value = true
-    const payload = await apiPost('/api/web/monitoring/application/parameterize', {
-      yaml: applicationEditor.value.manifest
-    })
-    applicationEditor.value.manifest = payload.manifest || applicationEditor.value.manifest
-    applicationEditor.value.parameters = (payload.parameters || []).map((item) => ({
-      key: item.key || '',
-      label: item.label || '',
-      type: item.type || 'text',
-      description: item.description || '',
-      default: item.default || '',
-      required: Boolean(item.required),
-      value: payload.values?.[item.key] ?? item.default ?? ''
-    }))
-    ElMessage.success('已识别常改字段，可以直接在配置面板里维护这些参数')
-  } catch (error) {
-    ElMessage.error(error.message || '自动识别参数失败')
-  } finally {
-    parameterizing.value = false
-  }
-}
-
-async function validateApplicationEditor() {
-  if (!applicationEditor.value || !form.value) {
-    return
-  }
-  try {
-    appValidating.value = true
-    const draft = buildApplicationSpecFromEditor(true)
-    const next = clone(form.value)
-    if (applicationEditor.value.originalKey && applicationEditor.value.originalKey !== draft.key) {
-      delete next.stack.applications[applicationEditor.value.originalKey]
-    }
-    next.stack.applications[draft.key] = draft
-    await apiPost('/api/web/monitoring/preview', next)
-    ElMessage.success('应用清单校验通过')
-  } catch (error) {
-    ElMessage.error(error.message || '应用清单校验失败')
-  } finally {
-    appValidating.value = false
-  }
-}
-
-async function saveApplicationEditor() {
-  if (!applicationEditor.value || !form.value) {
-    return
-  }
-  try {
-    appSaving.value = true
-    const draft = buildApplicationSpecFromEditor(false)
-    if (!draft.key) {
-      ElMessage.warning('应用标识不能为空')
-      return
-    }
-    if (!draft.name) {
-      ElMessage.warning('应用名称不能为空')
-      return
-    }
-    const next = clone(form.value)
-    if (applicationEditor.value.originalKey && applicationEditor.value.originalKey !== draft.key) {
-      delete next.stack.applications[applicationEditor.value.originalKey]
-    }
-    next.stack.applications[draft.key] = draft
-    await apiPost('/api/web/monitoring/apply', {
-      config: next,
-      change_summary: applicationEditor.value.isNew ? `新增应用目录项 ${draft.name}` : `更新应用目录项 ${draft.name}`
-    })
-    applicationEditorVisible.value = false
-    ElMessage.success('应用目录已保存')
-    await loadData()
-  } catch (error) {
-    ElMessage.error(error.message || '保存应用目录失败')
-  } finally {
-    appSaving.value = false
-  }
-}
-
 async function saveCommonConfig() {
   if (!form.value) {
     return
@@ -2302,185 +1523,6 @@ async function saveCommonConfig() {
     ElMessage.error(error.message || '保存公共配置失败')
   } finally {
     commonSaving.value = false
-  }
-}
-
-function openInstallDialog(item) {
-  syncSelectedCommonEnvironmentDraft()
-  installTarget.item = item
-  installTarget.items = []
-  installTarget.label = item?.name || item?.key || ''
-  installTarget.mode = 'install'
-  installTarget.subject = 'application'
-  installTarget.busyKey = item?.key || ''
-  installTarget.isApplication = true
-  installTarget.environment = commonConfig.selectedEnvironment || commonConfig.environments[0]?.key || ''
-  installDialogVisible.value = true
-}
-
-function openUninstallDialog(item, isApplication) {
-  syncSelectedCommonEnvironmentDraft()
-  installTarget.item = item
-  installTarget.items = isApplication ? [] : [item]
-  installTarget.label = isApplication ? (item?.name || item?.key || '') : (item?.label || item?.key || '')
-  installTarget.mode = 'uninstall'
-  installTarget.subject = isApplication ? 'application' : 'monitoring'
-  installTarget.busyKey = item?.key || ''
-  installTarget.isApplication = isApplication
-  installTarget.environment = commonConfig.selectedEnvironment || commonConfig.environments[0]?.key || ''
-  installDialogVisible.value = true
-}
-
-async function confirmEnvironmentAction() {
-  if (installTarget.subject === 'monitoring') {
-    const succeeded = await executeMonitoringCollection(
-      installTarget.items, installTarget.label, installTarget.busyKey, installTarget.environment, installTarget.mode
-    )
-    if (succeeded) {
-      installDialogVisible.value = false
-    }
-    return
-  }
-  if (installTarget.mode === 'uninstall') {
-    await confirmUninstallApplication()
-    return
-  }
-  await confirmInstallApplication()
-}
-
-async function confirmInstallApplication() {
-  if (!form.value || !installTarget.item) {
-    return
-  }
-  const item = installTarget.item
-  const action = item.built_in ? '安装/更新' : item.enabled ? '更新' : '安装'
-  try {
-    installSubmitting.value = true
-    operatingKey.value = item.key
-    const next = clone(form.value)
-    applyCommonConfigToPayload(next)
-    const environment = applyCommonEnvironmentToPayload(next, installTarget.environment)
-    if (!environment) {
-      ElMessage.warning('请先选择可用的部署环境')
-      return
-    }
-    next.stack.namespace = environment.namespace || next.stack.namespace
-    if (!next.stack.namespace) {
-      ElMessage.warning(`环境 ${environment.name || environment.key} 还没有配置命名空间`)
-      return
-    }
-    enableApplicationSpec(next, item.key)
-    const payload = await apiPost('/api/web/monitoring/install', {
-      config: next,
-      selection: { applications: collectApplicationInstallKeys(item.key, next) },
-      change_summary: `${action}应用 ${item.name}（环境 ${environment.name || environment.key} / 命名空间 ${next.stack.namespace}）`
-    })
-    installDialogVisible.value = false
-    ElMessage.success(payload.message || `${item.name}${action}完成`)
-    await loadData()
-  } catch (error) {
-    ElMessage.error(error.message || `${item.name}${action}失败`)
-  } finally {
-    installSubmitting.value = false
-    operatingKey.value = ''
-  }
-}
-
-async function confirmUninstallApplication() {
-  if (!form.value || !installTarget.item) {
-    return
-  }
-  const item = installTarget.item
-  try {
-    installSubmitting.value = true
-    operatingKey.value = item.key
-    const next = clone(form.value)
-    applyCommonConfigToPayload(next)
-    const environment = applyCommonEnvironmentToPayload(next, installTarget.environment)
-    if (!environment) {
-      ElMessage.warning('请先选择可用的部署环境')
-      return
-    }
-    next.stack.namespace = environment.namespace || next.stack.namespace
-    if (!next.stack.namespace) {
-      ElMessage.warning(`环境 ${environment.name || environment.key} 还没有配置命名空间`)
-      return
-    }
-    const payload = await apiPost('/api/web/monitoring/uninstall', {
-      config: next,
-      selection: { applications: [item.key] },
-      purge_data: false
-    })
-    installDialogVisible.value = false
-    ElMessage.success(payload.message || `${item.name}卸载完成`)
-    await loadData()
-  } catch (error) {
-    ElMessage.error(error.message || `${item.name}卸载失败`)
-  } finally {
-    installSubmitting.value = false
-    operatingKey.value = ''
-  }
-}
-
-function enableApplicationSpec(config, key, seen = new Set()) {
-  if (seen.has(key)) {
-    return
-  }
-  seen.add(key)
-  const spec = resolveApplicationSpec(key, config)
-  if (!spec) {
-    return
-  }
-  ;(spec.dependencies || []).forEach((dependencyKey) => enableApplicationSpec(config, dependencyKey, seen))
-  spec.enabled = true
-  config.stack.applications[key] = compactApplicationSpec(spec)
-}
-
-async function uninstallResource(item, isApplication) {
-  openUninstallDialog(item, isApplication)
-}
-
-async function uninstallResourceLegacy(item, isApplication) {
-  if (!form.value) {
-    return
-  }
-  try {
-    await ElMessageBox.confirm(`将卸载 ${isApplication ? item.name : item.label}，默认保留持久化数据，是否继续？`, '卸载确认', {
-      type: 'warning',
-      confirmButtonText: '确认卸载'
-    })
-    operatingKey.value = item.key
-    const next = clone(form.value)
-    if (isApplication) {
-      const spec = resolveApplicationSpec(item.key, next)
-      if (spec) {
-        spec.enabled = false
-        next.stack.applications[item.key] = compactApplicationSpec(spec)
-      }
-    } else {
-      next.stack.modules[item.key] = false
-    }
-
-    if (enabledDeploymentCount(next) > 0) {
-      await apiPost('/api/web/monitoring/install', {
-        config: next,
-        change_summary: `卸载应用 ${isApplication ? item.name : item.label}`
-      })
-    } else {
-      await apiPost('/api/web/monitoring/uninstall', { purge_data: false })
-      await apiPost('/api/web/monitoring/apply', {
-        config: next,
-        change_summary: `卸载最后一个应用 ${isApplication ? item.name : item.label}`
-      })
-    }
-    ElMessage.success(`${isApplication ? item.name : item.label} 已卸载`)
-    await loadData()
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error(error.message || `${isApplication ? item.name : item.label} 卸载失败`)
-    }
-  } finally {
-    operatingKey.value = ''
   }
 }
 
@@ -2524,148 +1566,6 @@ async function deleteCustomApplication(item) {
   } finally {
     deletingApp.value = false
   }
-}
-
-async function deleteCurrentEditorApplication() {
-  if (!applicationEditor.value) {
-    return
-  }
-  const spec = resolveApplicationSpec(applicationEditor.value.originalKey)
-  if (spec) {
-    await deleteCustomApplication(spec)
-    applicationEditorVisible.value = false
-  }
-}
-
-function triggerYAMLUpload() {
-  yamlUploadInput.value?.click()
-}
-
-function triggerDirectoryUpload() {
-  directoryUploadInput.value?.click()
-}
-
-async function handleYAMLFileChange(event) {
-  const file = event.target?.files?.[0]
-  if (!file || !applicationEditor.value) {
-    return
-  }
-  try {
-    const text = await file.text()
-    applicationEditor.value.manifest = text
-    if (applicationEditor.value.isNew && !applicationEditor.value.name) {
-      const baseName = file.name.replace(/\.(yaml|yml)$/i, '')
-      applicationEditor.value.name = baseName
-      applicationEditor.value.key = normalizeKey(baseName)
-    }
-    ElMessage.success('YAML 已导入，可以继续识别参数或直接保存')
-  } catch (error) {
-    ElMessage.error(error.message || '读取 YAML 文件失败')
-  } finally {
-    event.target.value = ''
-  }
-}
-
-async function handleDirectoryFileChange(event) {
-  const files = Array.from(event.target?.files || [])
-  event.target.value = ''
-  if (!files.length || !form.value) {
-    return
-  }
-
-  const yamlFiles = files.filter(isYAMLFile)
-  if (!yamlFiles.length) {
-    ElMessage.warning('所选目录中没有找到 .yaml 或 .yml 文件')
-    return
-  }
-
-  try {
-    importingDirectory.value = true
-    const groups = buildImportGroups(yamlFiles)
-    const next = clone(form.value)
-    next.stack.applications ||= {}
-    const importedNames = []
-
-    for (const group of groups) {
-      const manifest = await joinImportGroupFiles(group.files)
-      const payload = await apiPost('/api/web/monitoring/application/parameterize', { yaml: manifest })
-      const spec = buildImportedApplicationSpec(group, payload, next)
-      next.stack.applications[spec.key] = spec
-      importedNames.push(spec.name || spec.key)
-    }
-
-    await apiPost('/api/web/monitoring/apply', {
-      config: next,
-      change_summary: `批量导入项目目录应用（${importedNames.length}项）`
-    })
-    ElMessage.success(`已导入 ${importedNames.length} 项应用目录`)
-    await loadData()
-  } catch (error) {
-    ElMessage.error(error.message || '导入项目目录失败')
-  } finally {
-    importingDirectory.value = false
-  }
-}
-
-function buildImportGroups(files) {
-  const grouped = new Map()
-  files.forEach((file) => {
-    const relativePath = file.webkitRelativePath || file.name
-    const descriptor = describeImportTarget(relativePath)
-    const groupKey = descriptor.type === 'standard' ? `standard:${descriptor.key}` : `custom:${descriptor.key}`
-    if (!grouped.has(groupKey)) {
-      grouped.set(groupKey, { ...descriptor, files: [] })
-    }
-    grouped.get(groupKey).files.push(file)
-  })
-  return Array.from(grouped.values()).sort((left, right) => left.key.localeCompare(right.key, 'zh-CN'))
-}
-
-function describeImportTarget(relativePath) {
-  const normalized = String(relativePath || '').replace(/\\/g, '/')
-  const lower = normalized.toLowerCase()
-  const standardKey = detectStandardImportKey(lower)
-  if (standardKey) {
-    const standard = resolveApplicationSpec(standardKey) || catalog.value[standardKey]
-    return {
-      type: 'standard',
-      key: standardKey,
-      name: standard?.name || standardKey,
-      category: standard?.category || '标准中间件',
-      label: normalized
-    }
-  }
-
-  const parts = normalized.split('/').filter(Boolean)
-  const baseName = parts.at(-1)?.replace(/\.ya?ml$/i, '') || 'application'
-  const parent = parts.at(-2) || parts.at(-3) || 'imported'
-  const stem = normalizeImportStem(baseName)
-  const key = normalizeKey(`${parent}-${stem}`) || normalizeKey(stem) || 'imported-app'
-  return {
-    type: 'custom',
-    key,
-    name: formatImportedName(stem || baseName),
-    category: formatImportedName(parent),
-    label: normalized
-  }
-}
-
-
-function buildImportedApplicationSpec(group, payload, config) {
-  const imported = {
-    key: group.key,
-    name: group.name,
-    category: group.category || '目录导入',
-    description: `从目录导入：${group.label}${group.files?.length > 1 ? `（合并 ${group.files.length} 份 YAML）` : ''}`,
-    built_in: group.type === 'standard',
-    enabled: false,
-    manifest: payload.manifest || '',
-    parameters: payload.parameters || [],
-    values: payload.values || {},
-    dependencies: group.type === 'standard' ? (resolveApplicationSpec(group.key, config)?.dependencies || catalog.value[group.key]?.dependencies || []) : []
-  }
-  const existing = config?.stack?.applications?.[group.key]
-  return mergeApplicationSpec(group.type === 'standard' ? (catalog.value[group.key] || {}) : (existing || {}), existing ? { ...existing, ...imported } : imported)
 }
 
 

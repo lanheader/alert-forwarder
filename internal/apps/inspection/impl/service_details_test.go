@@ -1,6 +1,7 @@
 package impl
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ func TestKubernetesQuantityParsing(t *testing.T) {
 		cpu   bool
 	}{
 		{name: "millicpu", value: "500m", want: 500, cpu: true},
+		{name: "nanocpu", value: "6459067n", want: 6.459067, cpu: true},
 		{name: "cpu cores", value: "2", want: 2000, cpu: true},
 		{name: "memory Mi", value: "256Mi", want: 256 * 1024 * 1024},
 		{name: "memory Ki", value: "131648752Ki", want: 131648752 * 1024},
@@ -26,10 +28,30 @@ func TestKubernetesQuantityParsing(t *testing.T) {
 			if tt.cpu {
 				got = parseCPUQuantity(tt.value)
 			}
-			if got != tt.want {
+			if math.Abs(got-tt.want) > 0.000001 {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPrometheusWithoutPodMetricsPreservesKubernetesMetrics(t *testing.T) {
+	items := []WorkloadStatus{{
+		Namespace: "project-jitu-uat", Name: "billing", PodNames: []string{"billing-abc"},
+		CPUUsageMilli: 42, MemoryUsageBytes: 128 * 1024 * 1024, ResourceUsageAvailable: true,
+	}}
+
+	enriched := enrichWorkloadsWithPrometheus(items, map[string]podResourceUsage{}, map[string]pvcResourceUsage{})
+	if !enriched[0].ResourceUsageAvailable || enriched[0].CPUUsageMilli != 42 || enriched[0].MemoryUsageBytes != 128*1024*1024 {
+		t.Fatalf("empty prometheus metrics should preserve kubernetes metrics: %+v", enriched[0])
+	}
+}
+
+func TestPodUsageMarksZeroAsAvailable(t *testing.T) {
+	items := []WorkloadStatus{{Namespace: "test", Name: "idle", PodNames: []string{"idle-0"}}}
+	enriched := enrichWorkloadsWithPodUsage(items, map[string]podResourceUsage{"test/idle-0": {}}, "kubernetes-metrics")
+	if !enriched[0].ResourceUsageAvailable {
+		t.Fatalf("matched zero usage should still be available: %+v", enriched[0])
 	}
 }
 

@@ -341,17 +341,16 @@ func mergeWorkload(left, right WorkloadStatus) WorkloadStatus {
 	if right.CPULimitMilli > 0 {
 		merged.CPULimitMilli = right.CPULimitMilli
 	}
-	if right.CPUUsageMilli > 0 {
+	if right.ResourceUsageAvailable {
 		merged.CPUUsageMilli = right.CPUUsageMilli
+		merged.MemoryUsageBytes = right.MemoryUsageBytes
+		merged.ResourceUsageAvailable = true
 	}
 	if right.MemoryRequestBytes > 0 {
 		merged.MemoryRequestBytes = right.MemoryRequestBytes
 	}
 	if right.MemoryLimitBytes > 0 {
 		merged.MemoryLimitBytes = right.MemoryLimitBytes
-	}
-	if right.MemoryUsageBytes > 0 {
-		merged.MemoryUsageBytes = right.MemoryUsageBytes
 	}
 	if len(right.PVCs) > 0 {
 		merged.PVCs = append([]PVCUsage(nil), right.PVCs...)

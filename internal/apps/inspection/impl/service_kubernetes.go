@@ -96,6 +96,13 @@ type kubePVC struct {
 	} `json:"status"`
 }
 
+type kubePodMetrics struct {
+	Metadata   kubeMetadata `json:"metadata"`
+	Containers []struct {
+		Usage map[string]string `json:"usage"`
+	} `json:"containers"`
+}
+
 func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest) (kubernetesData, error) {
 	if c == nil || c.cfg == nil {
 		return kubernetesData{}, fmt.Errorf("config is required")
@@ -174,6 +181,20 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 		data.Issues = append(data.Issues, issues...)
 	}
 
+	podUsage := make(map[string]podResourceUsage)
+	for _, namespaceName := range uniqueStrings(req.Namespace, "logging", "kube-system") {
+		usage, err := collectKubernetesPodUsage(ctx, client, baseURL, token, namespaceName)
+		if err != nil {
+			continue
+		}
+		for key, value := range usage {
+			podUsage[key] = value
+		}
+	}
+	data.ClusterComponents = enrichWorkloadsWithPodUsage(data.ClusterComponents, podUsage, "kubernetes-metrics")
+	data.Microservices = enrichWorkloadsWithPodUsage(data.Microservices, podUsage, "kubernetes-metrics")
+	data.Middleware = enrichWorkloadsWithPodUsage(data.Middleware, podUsage, "kubernetes-metrics")
+
 	totalDesired, totalAvailable := 0, 0
 	for _, item := range append(append([]WorkloadStatus{}, data.Microservices...), data.Middleware...) {
 		totalDesired += item.Desired
@@ -185,6 +206,44 @@ func (c *Collector) collectKubernetes(ctx context.Context, req normalizedRequest
 	})
 
 	return data, nil
+}
+
+func collectKubernetesPodUsage(ctx context.Context, client *http.Client, baseURL, token, namespace string) (map[string]podResourceUsage, error) {
+	var response struct {
+		Items []kubePodMetrics `json:"items"`
+	}
+	path := "/apis/metrics.k8s.io/v1beta1/namespaces/" + url.PathEscape(namespace) + "/pods"
+	if err := queryKubernetesJSON(ctx, client, baseURL, token, path, &response); err != nil {
+		return nil, err
+	}
+
+	result := make(map[string]podResourceUsage, len(response.Items))
+	for _, pod := range response.Items {
+		usage := podResourceUsage{}
+		for _, container := range pod.Containers {
+			usage.CPUMilli += parseCPUQuantity(container.Usage["cpu"])
+			usage.MemoryBytes += parseByteQuantity(container.Usage["memory"])
+		}
+		result[podMetricKey(pod.Metadata.Namespace, pod.Metadata.Name)] = usage
+	}
+	return result, nil
+}
+
+func uniqueStrings(values ...string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
 }
 
 func collectKubernetesNodes(ctx context.Context, client *http.Client, baseURL, token string) []NodeStatus {

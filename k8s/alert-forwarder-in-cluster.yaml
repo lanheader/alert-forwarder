@@ -187,6 +187,9 @@ rules:
       - limitranges
       - endpoints
     verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
   - apiGroups: [""]
     resources: ["nodes/proxy", "nodes/metrics", "nodes/stats"]
     verbs: ["get"]
@@ -286,7 +289,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: init-nginx-data
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073104
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073106
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c"]
           args:
@@ -302,7 +305,7 @@ spec:
               mountPath: /data
       containers:
         - name: alert-forwarder
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073104
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073106
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:

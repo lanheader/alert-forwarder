@@ -171,22 +171,10 @@ func (c *Collector) appendCustomPVCMetrics(ctx context.Context, client *http.Cli
 }
 
 func enrichWorkloadsWithPrometheus(items []WorkloadStatus, pods map[string]podResourceUsage, pvcs map[string]pvcResourceUsage) []WorkloadStatus {
-	result := append([]WorkloadStatus(nil), items...)
+	result := enrichWorkloadsWithPodUsage(items, pods, "prometheus")
 	for idx := range result {
 		item := &result[idx]
-		item.CPUUsageMilli = 0
-		item.MemoryUsageBytes = 0
-		for _, podName := range item.PodNames {
-			usage := pods[podMetricKey(item.Namespace, podName)]
-			item.CPUUsageMilli += usage.CPUMilli
-			item.MemoryUsageBytes += usage.MemoryBytes
-		}
-		if item.CPULimitMilli > 0 {
-			item.Status = worseStatus(item.Status, resourceRatioStatus(item.CPUUsageMilli, item.CPULimitMilli))
-		}
-		if item.MemoryLimitBytes > 0 {
-			item.Status = worseStatus(item.Status, resourceRatioStatus(item.MemoryUsageBytes, item.MemoryLimitBytes))
-		}
+		pvcMetricsApplied := false
 		for pvcIdx := range item.PVCs {
 			pvc := &item.PVCs[pvcIdx]
 			metric, ok := pvcs[pvcClaimMetricKey(item.Namespace, pvc.Name)]
@@ -194,6 +182,7 @@ func enrichWorkloadsWithPrometheus(items []WorkloadStatus, pods map[string]podRe
 				metric, ok = pvcs["volume/"+pvc.VolumeName]
 			}
 			if ok {
+				pvcMetricsApplied = true
 				if metric.CapacityBytes > 0 {
 					pvc.CapacityBytes = metric.CapacityBytes
 				}
@@ -208,7 +197,42 @@ func enrichWorkloadsWithPrometheus(items []WorkloadStatus, pods map[string]podRe
 				item.Status = worseStatus(item.Status, statusAttention)
 			}
 		}
-		item.Source = mergeSources(item.Source, "prometheus")
+		if pvcMetricsApplied {
+			item.Source = mergeSources(item.Source, "prometheus")
+		}
+	}
+	return result
+}
+
+func enrichWorkloadsWithPodUsage(items []WorkloadStatus, pods map[string]podResourceUsage, source string) []WorkloadStatus {
+	result := append([]WorkloadStatus(nil), items...)
+	for idx := range result {
+		item := &result[idx]
+		var cpuMilli, memoryBytes float64
+		matched := false
+		for _, podName := range item.PodNames {
+			usage, ok := pods[podMetricKey(item.Namespace, podName)]
+			if !ok {
+				continue
+			}
+			matched = true
+			cpuMilli += usage.CPUMilli
+			memoryBytes += usage.MemoryBytes
+		}
+		if !matched {
+			continue
+		}
+
+		item.CPUUsageMilli = cpuMilli
+		item.MemoryUsageBytes = memoryBytes
+		item.ResourceUsageAvailable = true
+		if item.CPULimitMilli > 0 {
+			item.Status = worseStatus(item.Status, resourceRatioStatus(item.CPUUsageMilli, item.CPULimitMilli))
+		}
+		if item.MemoryLimitBytes > 0 {
+			item.Status = worseStatus(item.Status, resourceRatioStatus(item.MemoryUsageBytes, item.MemoryLimitBytes))
+		}
+		item.Source = mergeSources(item.Source, source)
 		item.Summary = mergeSummary(item.Summary, fmt.Sprintf("CPU %.0fm，内存 %s", item.CPUUsageMilli, formatBytes(item.MemoryUsageBytes)))
 	}
 	return result

@@ -312,22 +312,34 @@ type reportNodeRowViewModel struct {
 }
 
 type reportWorkloadRowViewModel struct {
-	Namespace         string
-	Kind              string
-	Name              string
-	Desired           int
-	Available         int
-	PodCount          int
-	RestartCount      int
-	LastRestartAt     string
-	LastRestartReason string
-	Uptime            string
-	CPU               string
-	Memory            string
-	PVC               string
-	Status            string
-	Summary           string
-	Source            string
+	Namespace               string
+	Kind                    string
+	Name                    string
+	Desired                 int
+	Available               int
+	PodCount                int
+	RestartCount            int
+	LastRestartAt           string
+	LastRestartReason       string
+	Uptime                  string
+	CPU                     string
+	CPUUsage                string
+	CPUUsageValue           *float64
+	CPURequestRatio         string
+	CPURequestRatioValue    *float64
+	CPULimitRatio           string
+	CPULimitRatioValue      *float64
+	Memory                  string
+	MemoryUsage             string
+	MemoryUsageValue        *float64
+	MemoryRequestRatio      string
+	MemoryRequestRatioValue *float64
+	MemoryLimitRatio        string
+	MemoryLimitRatioValue   *float64
+	PVC                     string
+	Status                  string
+	Summary                 string
+	Source                  string
 }
 
 type reportRuleRowViewModel struct {

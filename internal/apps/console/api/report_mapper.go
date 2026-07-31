@@ -178,26 +178,93 @@ func buildReportSummaryCards(data inspection.InspectionReport) []reportSummaryCa
 func buildReportWorkloadRows(items []inspection.WorkloadStatus) []reportWorkloadRowViewModel {
 	rows := make([]reportWorkloadRowViewModel, 0, len(items))
 	for _, item := range items {
+		cpuRequestRatio := resourceUsageRatio(item.CPUUsageMilli, item.CPURequestMilli, item.ResourceUsageAvailable)
+		cpuLimitRatio := resourceUsageRatio(item.CPUUsageMilli, item.CPULimitMilli, item.ResourceUsageAvailable)
+		memoryRequestRatio := resourceUsageRatio(item.MemoryUsageBytes, item.MemoryRequestBytes, item.ResourceUsageAvailable)
+		memoryLimitRatio := resourceUsageRatio(item.MemoryUsageBytes, item.MemoryLimitBytes, item.ResourceUsageAvailable)
 		rows = append(rows, reportWorkloadRowViewModel{
-			Namespace:         firstNonEmpty(item.Namespace, "-"),
-			Kind:              firstNonEmpty(item.Kind, "-"),
-			Name:              item.Name,
-			Desired:           item.Desired,
-			Available:         item.Available,
-			PodCount:          item.PodCount,
-			RestartCount:      item.RestartCount,
-			LastRestartAt:     formatDisplayTime(item.LastRestartAt),
-			LastRestartReason: displayRestartReason(item.LastRestartReason),
-			Uptime:            firstNonEmpty(item.Uptime, "-"),
-			CPU:               formatResourceUsage(item.CPUUsageMilli, item.CPURequestMilli, item.CPULimitMilli, true),
-			Memory:            formatResourceUsage(item.MemoryUsageBytes, item.MemoryRequestBytes, item.MemoryLimitBytes, false),
-			PVC:               formatPVCUsage(item.PVCs),
-			Status:            item.Status,
-			Summary:           item.Summary,
-			Source:            displayReportSource(item.Source),
+			Namespace:               firstNonEmpty(item.Namespace, "-"),
+			Kind:                    firstNonEmpty(item.Kind, "-"),
+			Name:                    item.Name,
+			Desired:                 item.Desired,
+			Available:               item.Available,
+			PodCount:                item.PodCount,
+			RestartCount:            item.RestartCount,
+			LastRestartAt:           formatDisplayTime(item.LastRestartAt),
+			LastRestartReason:       displayRestartReason(item.LastRestartReason),
+			Uptime:                  firstNonEmpty(item.Uptime, "-"),
+			CPU:                     formatResourceUsage(item.CPUUsageMilli, item.CPURequestMilli, item.CPULimitMilli, true),
+			CPUUsage:                formatObservedCPU(item.CPUUsageMilli, item.ResourceUsageAvailable),
+			CPUUsageValue:           observedValue(item.CPUUsageMilli, item.ResourceUsageAvailable),
+			CPURequestRatio:         formatPercent(cpuRequestRatio),
+			CPURequestRatioValue:    cpuRequestRatio,
+			CPULimitRatio:           formatPercent(cpuLimitRatio),
+			CPULimitRatioValue:      cpuLimitRatio,
+			Memory:                  formatResourceUsage(item.MemoryUsageBytes, item.MemoryRequestBytes, item.MemoryLimitBytes, false),
+			MemoryUsage:             formatObservedBytes(item.MemoryUsageBytes, item.ResourceUsageAvailable),
+			MemoryUsageValue:        observedValue(item.MemoryUsageBytes, item.ResourceUsageAvailable),
+			MemoryRequestRatio:      formatPercent(memoryRequestRatio),
+			MemoryRequestRatioValue: memoryRequestRatio,
+			MemoryLimitRatio:        formatPercent(memoryLimitRatio),
+			MemoryLimitRatioValue:   memoryLimitRatio,
+			PVC:                     formatPVCUsage(item.PVCs),
+			Status:                  item.Status,
+			Summary:                 item.Summary,
+			Source:                  displayReportSource(item.Source),
 		})
 	}
 	return rows
+}
+
+func resourceUsageRatio(used, configured float64, available bool) *float64 {
+	if !available || configured <= 0 {
+		return nil
+	}
+	value := 100 * used / configured
+	return &value
+}
+
+func observedValue(value float64, available bool) *float64 {
+	if !available {
+		return nil
+	}
+	return &value
+}
+
+func formatObservedCPU(value float64, available bool) string {
+	if !available {
+		return "-"
+	}
+	if value <= 0 {
+		return "0m"
+	}
+	if value < 1 {
+		return fmt.Sprintf("%.2fm", value)
+	}
+	if value < 10 {
+		return fmt.Sprintf("%.1fm", value)
+	}
+	return formatCPUMilli(value)
+}
+
+func formatObservedBytes(value float64, available bool) string {
+	if !available {
+		return "-"
+	}
+	if value <= 0 {
+		return "0B"
+	}
+	return formatByteValue(value)
+}
+
+func formatPercent(value *float64) string {
+	if value == nil {
+		return "-"
+	}
+	if *value > 0 && *value < 0.1 {
+		return fmt.Sprintf("%.2f%%", *value)
+	}
+	return fmt.Sprintf("%.1f%%", *value)
 }
 
 func formatResourceUsage(used, requested, limit float64, cpu bool) string {

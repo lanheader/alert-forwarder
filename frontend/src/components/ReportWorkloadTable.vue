@@ -16,11 +16,23 @@
       </template>
     </el-table-column>
     <el-table-column prop="Uptime" label="稳定运行" width="110" />
-    <el-table-column label="CPU（使用 / 配置）" min-width="190">
-      <template #default="{ row }"><div class="multi-line-cell">{{ row.CPU }}</div></template>
+    <el-table-column prop="CPUUsageValue" label="CPU 实际使用" width="130" align="right" sortable :sort-method="cpuUsageSort">
+      <template #default="{ row }">{{ row.CPUUsage }}</template>
     </el-table-column>
-    <el-table-column label="内存（使用 / 配置）" min-width="210">
-      <template #default="{ row }"><div class="multi-line-cell">{{ row.Memory }}</div></template>
+    <el-table-column prop="CPURequestRatioValue" label="CPU 使用/请求" width="140" align="right" sortable :sort-method="cpuRequestRatioSort">
+      <template #default="{ row }">{{ row.CPURequestRatio }}</template>
+    </el-table-column>
+    <el-table-column prop="CPULimitRatioValue" label="CPU 使用/限制" width="140" align="right" sortable :sort-method="cpuLimitRatioSort">
+      <template #default="{ row }">{{ row.CPULimitRatio }}</template>
+    </el-table-column>
+    <el-table-column prop="MemoryUsageValue" label="内存实际使用" width="140" align="right" sortable :sort-method="memoryUsageSort">
+      <template #default="{ row }">{{ row.MemoryUsage }}</template>
+    </el-table-column>
+    <el-table-column prop="MemoryRequestRatioValue" label="内存 使用/请求" width="145" align="right" sortable :sort-method="memoryRequestRatioSort">
+      <template #default="{ row }">{{ row.MemoryRequestRatio }}</template>
+    </el-table-column>
+    <el-table-column prop="MemoryLimitRatioValue" label="内存 使用/限制" width="145" align="right" sortable :sort-method="memoryLimitRatioSort">
+      <template #default="{ row }">{{ row.MemoryLimitRatio }}</template>
     </el-table-column>
     <el-table-column label="PVC 使用情况" min-width="260">
       <template #default="{ row }"><div class="multi-line-cell">{{ row.PVC }}</div></template>
@@ -38,6 +50,22 @@ defineProps({
   rows: { type: Array, default: () => [] },
   nameLabel: { type: String, default: '对象' }
 })
+
+const compareNullableNumber = (key) => (left, right) => {
+  const leftValue = left[key]
+  const rightValue = right[key]
+  if (leftValue == null && rightValue == null) return 0
+  if (leftValue == null) return -1
+  if (rightValue == null) return 1
+  return leftValue - rightValue
+}
+
+const cpuUsageSort = compareNullableNumber('CPUUsageValue')
+const cpuRequestRatioSort = compareNullableNumber('CPURequestRatioValue')
+const cpuLimitRatioSort = compareNullableNumber('CPULimitRatioValue')
+const memoryUsageSort = compareNullableNumber('MemoryUsageValue')
+const memoryRequestRatioSort = compareNullableNumber('MemoryRequestRatioValue')
+const memoryLimitRatioSort = compareNullableNumber('MemoryLimitRatioValue')
 </script>
 
 <style scoped>

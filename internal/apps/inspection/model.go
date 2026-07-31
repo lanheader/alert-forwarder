@@ -82,30 +82,31 @@ type NodeStatus struct {
 }
 
 type WorkloadStatus struct {
-	Namespace          string
-	Kind               string
-	Name               string
-	Labels             map[string]string
-	Desired            int
-	Available          int
-	PodCount           int
-	PodNames           []string
-	RestartCount       int
-	LastRestartAt      time.Time
-	LastRestartReason  string
-	StartedAt          time.Time
-	Uptime             string
-	CPURequestMilli    float64
-	CPULimitMilli      float64
-	CPUUsageMilli      float64
-	MemoryRequestBytes float64
-	MemoryLimitBytes   float64
-	MemoryUsageBytes   float64
-	PVCs               []PVCUsage
-	Status             string
-	Summary            string
-	Source             string
-	LastAlertStatus    string
+	Namespace              string
+	Kind                   string
+	Name                   string
+	Labels                 map[string]string
+	Desired                int
+	Available              int
+	PodCount               int
+	PodNames               []string
+	RestartCount           int
+	LastRestartAt          time.Time
+	LastRestartReason      string
+	StartedAt              time.Time
+	Uptime                 string
+	CPURequestMilli        float64
+	CPULimitMilli          float64
+	CPUUsageMilli          float64
+	MemoryRequestBytes     float64
+	MemoryLimitBytes       float64
+	MemoryUsageBytes       float64
+	ResourceUsageAvailable bool
+	PVCs                   []PVCUsage
+	Status                 string
+	Summary                string
+	Source                 string
+	LastAlertStatus        string
 }
 
 type PVCUsage struct {

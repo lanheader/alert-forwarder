@@ -30,6 +30,14 @@ func IsLegacyStaticRedisExporterJob(job ScrapeJob) bool {
 	return isLegacyStaticRedisExporterJob(job)
 }
 
+func IsLegacyMicroserviceScrapeJob(job ScrapeJob) bool {
+	return isLegacyMicroserviceScrapeJob(job)
+}
+
+func VMAgentYAMLHasLegacyMicroserviceJob(raw string) bool {
+	return vmagentYAMLHasLegacyMicroserviceJob(raw)
+}
+
 func SeededApplicationCatalog() map[string]ApplicationSpec {
 	return seededApplicationCatalog()
 }

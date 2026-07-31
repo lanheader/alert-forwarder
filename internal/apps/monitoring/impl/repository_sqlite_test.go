@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -140,9 +141,29 @@ func TestStoreLoadMigratesManagedScrapeJobs(t *testing.T) {
 		StaticTargets: []string{"redis-exporter:9121"},
 	})
 	legacy.VictoriaMetrics.Jobs = jobs
-	if err := saveConfig(ctx, db, legacy, 0, "tester"); err != nil {
+	legacyBundle, err := Render(legacy)
+	if err != nil {
 		_ = db.Close()
-		t.Fatalf("saveConfig returned error: %v", err)
+		t.Fatalf("render legacy config returned error: %v", err)
+	}
+	legacyBundle.VMAgentYAML = `global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: spring-boot-microservices
+    kubernetes_sd_configs:
+      - role: endpoints
+    metrics_path: /actuator/prometheus
+`
+	if !vmagentYAMLHasLegacyMicroserviceJob(legacyBundle.VMAgentYAML) {
+		t.Fatalf("expected legacy vmagent bundle to be detected:\n%s", legacyBundle.VMAgentYAML)
+	}
+	if !usesManagedMicroserviceScrapeJob(NormalizeConfig(legacy)) {
+		t.Fatalf("expected normalized legacy config to use managed microservice job: %#v", NormalizeConfig(legacy).VictoriaMetrics.Jobs)
+	}
+	legacyRevision, err := publishConfig(ctx, db, legacy, legacyBundle, "system", "legacy release")
+	if err != nil {
+		_ = db.Close()
+		t.Fatalf("publishConfig returned error: %v", err)
 	}
 	_ = db.Close()
 
@@ -151,6 +172,18 @@ func TestStoreLoadMigratesManagedScrapeJobs(t *testing.T) {
 		t.Fatalf("Load returned error: %v", err)
 	}
 	assertManagedScrapeJobsMigrated(t, state.Config.VictoriaMetrics.Jobs)
+	if state.ActiveRevisionID == legacyRevision.ID {
+		t.Fatalf("expected managed scrape migration to publish a new active revision, still %d", state.ActiveRevisionID)
+	}
+	activeRevision, _, err := store.ActiveBundle(ctx)
+	if err != nil {
+		t.Fatalf("ActiveBundle returned error: %v", err)
+	}
+	for _, expected := range []string{"job_name: spring-boot-microservices", "role: pod", `regex: "8080"`} {
+		if !strings.Contains(activeRevision.VMAgentYAML, expected) {
+			t.Fatalf("expected migrated active vmagent config to contain %q:\n%s", expected, activeRevision.VMAgentYAML)
+		}
+	}
 
 	db, err = store.open()
 	if err != nil {

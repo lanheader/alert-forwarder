@@ -193,14 +193,7 @@ func reconcileManagedScrapeJobs(jobs, defaults []ScrapeJob) ([]ScrapeJob, bool) 
 }
 
 func migrateLegacyMicroserviceScrapeJob(job, defaults ScrapeJob) (bool, ScrapeJob) {
-	if (job.ID != "spring-boot-microservices" && job.Name != "spring-boot-microservices") || defaults.ID == "" {
-		return false, job
-	}
-	if job.Type != "kubernetes_endpoints" || job.PortNumber != 0 || strings.TrimSpace(job.AppPattern) != "" {
-		return false, job
-	}
-	legacyPortName := strings.TrimSpace(job.PortName)
-	if legacyPortName != "" && !strings.Contains(legacyPortName, "8080") && legacyPortName != "http|http-.*" {
+	if !isLegacyMicroserviceScrapeJob(job) || defaults.ID == "" {
 		return false, job
 	}
 
@@ -234,6 +227,17 @@ func migrateLegacyMicroserviceScrapeJob(job, defaults ScrapeJob) (bool, ScrapeJo
 		}
 	}
 	return true, job
+}
+
+func isLegacyMicroserviceScrapeJob(job ScrapeJob) bool {
+	if job.ID != "spring-boot-microservices" && job.Name != "spring-boot-microservices" {
+		return false
+	}
+	if job.Type != "kubernetes_endpoints" || job.PortNumber != 0 || strings.TrimSpace(job.AppPattern) != "" {
+		return false
+	}
+	legacyPortName := strings.TrimSpace(job.PortName)
+	return legacyPortName == "" || strings.Contains(legacyPortName, "8080") || legacyPortName == "http|http-.*"
 }
 
 func isLegacyStaticRedisExporterJob(job ScrapeJob) bool {

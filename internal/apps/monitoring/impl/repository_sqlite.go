@@ -46,6 +46,21 @@ func (s *Store) Load(ctx context.Context) (State, error) {
 			return State{}, err
 		}
 	}
+	publishManagedMigration, err := shouldPublishManagedScrapeMigration(ctx, db, config, activeRevisionID)
+	if err != nil {
+		return State{}, err
+	}
+	if publishManagedMigration {
+		bundle, err := Render(config)
+		if err != nil {
+			return State{}, fmt.Errorf("render managed monitoring migration: %w", err)
+		}
+		revision, err := publishConfig(ctx, db, config, bundle, "system", "自动迁移 Java 微服务采集任务")
+		if err != nil {
+			return State{}, fmt.Errorf("publish managed monitoring migration: %w", err)
+		}
+		activeRevisionID = revision.ID
+	}
 
 	revisions, err := listRevisions(ctx, db, 30)
 	if err != nil {
@@ -107,7 +122,10 @@ func (s *Store) Publish(ctx context.Context, config Config, bundle Bundle, usern
 		return Revision{}, err
 	}
 	defer db.Close()
+	return publishConfig(ctx, db, config, bundle, username, summary)
+}
 
+func publishConfig(ctx context.Context, db *sql.DB, config Config, bundle Bundle, username, summary string) (Revision, error) {
 	config, _ = ensureBuiltInApplicationsSeeded(config)
 	config = NormalizeConfig(config)
 	if strings.TrimSpace(config.SyncToken) == "" {
@@ -209,6 +227,9 @@ func (s *Store) GetRevisionConfig(ctx context.Context, id int64) (Config, error)
 }
 
 func (s *Store) ActiveBundle(ctx context.Context) (Revision, Config, error) {
+	if _, err := s.Load(ctx); err != nil {
+		return Revision{}, Config{}, err
+	}
 	db, err := s.open()
 	if err != nil {
 		return Revision{}, Config{}, err
@@ -315,6 +336,39 @@ func loadConfig(ctx context.Context, db *sql.DB) (Config, int64, bool, error) {
 	config.VictoriaMetrics.Jobs, jobsChanged = reconcileManagedScrapeJobs(config.VictoriaMetrics.Jobs, DefaultConfig().VictoriaMetrics.Jobs)
 	changed = changed || jobsChanged
 	return NormalizeConfig(config), active.Int64, changed, nil
+}
+
+func shouldPublishManagedScrapeMigration(ctx context.Context, db *sql.DB, config Config, activeRevisionID int64) (bool, error) {
+	if activeRevisionID <= 0 || !usesManagedMicroserviceScrapeJob(config) {
+		return false, nil
+	}
+	var updatedBy string
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(updated_by, '') FROM monitoring_configs WHERE id = 1`).Scan(&updatedBy); err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(updatedBy) != "system" {
+		return false, nil
+	}
+	revision, err := getRevision(ctx, db, activeRevisionID, true)
+	if err != nil {
+		return false, err
+	}
+	return vmagentYAMLHasLegacyMicroserviceJob(revision.VMAgentYAML), nil
+}
+
+func usesManagedMicroserviceScrapeJob(config Config) bool {
+	for _, job := range config.VictoriaMetrics.Jobs {
+		if job.ID != "spring-boot-microservices" && job.Name != "spring-boot-microservices" {
+			continue
+		}
+		return job.Type == "kubernetes_pods" &&
+			job.AppLabel == "app" &&
+			job.AppPattern == `^jt-.*` &&
+			job.PortNumber == 8080 &&
+			job.ExtraLabels["workload_type"] == "microservice" &&
+			job.ExtraLabels["category"] == "microservice"
+	}
+	return false
 }
 
 func saveConfig(ctx context.Context, db *sql.DB, config Config, activeRevisionID int64, username string) error {

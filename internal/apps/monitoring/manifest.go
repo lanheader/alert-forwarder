@@ -495,6 +495,27 @@ func renderScrapeJob(job ScrapeJob) map[string]any {
 	return result
 }
 
+func vmagentYAMLHasLegacyMicroserviceJob(raw string) bool {
+	var config vmagentConfigYAML
+	if err := yaml.Unmarshal([]byte(raw), &config); err != nil {
+		return false
+	}
+	for _, job := range config.ScrapeConfigs {
+		if strings.TrimSpace(fmt.Sprint(job["job_name"])) != "spring-boot-microservices" {
+			continue
+		}
+		discovery, _ := job["kubernetes_sd_configs"].([]any)
+		for _, item := range discovery {
+			settings, _ := item.(map[string]any)
+			if strings.TrimSpace(fmt.Sprint(settings["role"])) == "endpoints" {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 func kubernetesSD(role string, namespaces []string) map[string]any {
 	result := map[string]any{"role": role}
 	if len(namespaces) > 0 {

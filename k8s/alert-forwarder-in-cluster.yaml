@@ -3,7 +3,7 @@
 # 适用场景：Alert Forwarder 管理其所在的 Kubernetes 集群。
 # Kubernetes API 访问使用 Pod ServiceAccount，因此本清单包含管理和巡检所需 RBAC。
 #
-# 首次部署前创建运行密钥：
+# 可选：提前创建 Secret 以自行管理会话密钥；未创建时会在 PVC 中自动生成并持久化随机密钥：
 # kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
 # kubectl -n logging create secret generic alert-forwarder-secret \
 #   --from-literal=WEB_SESSION_SECRET="$(openssl rand -hex 32)" \
@@ -13,7 +13,7 @@
 # kubectl apply -f k8s/alert-forwarder-in-cluster.yaml
 # kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
 #
-# 注意：PVC 使用当前线上存储类 ebs-ssd；迁移到其他集群前请调整 storageClassName。
+# PVC 使用目标集群默认 StorageClass；NodePort 由目标集群自动分配。
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -243,7 +243,6 @@ spec:
   resources:
     requests:
       storage: 100Gi
-  storageClassName: ebs-ssd
   volumeMode: Filesystem
 ---
 apiVersion: v1
@@ -262,7 +261,6 @@ spec:
       port: 8080
       targetPort: http
       protocol: TCP
-      nodePort: 30751
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -307,9 +305,24 @@ spec:
         - name: alert-forwarder
           image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026073108
           imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              if [ -z "${WEB_SESSION_SECRET:-}" ]; then
+                secret_file=/data/.alert-forwarder-session-secret
+                if [ ! -s "${secret_file}" ]; then
+                  umask 077
+                  dd if=/dev/urandom bs=48 count=1 2>/dev/null | base64 > "${secret_file}"
+                fi
+                export WEB_SESSION_SECRET="$(cat "${secret_file}")"
+              fi
+              exec /app/start.sh
           envFrom:
             - secretRef:
                 name: alert-forwarder-secret
+                optional: true
           ports:
             - name: http
               containerPort: 8080

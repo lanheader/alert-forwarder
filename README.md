@@ -452,7 +452,7 @@ kubectl -n logging delete deployment/alert-forwarder service/alert-forwarder con
 kubectl apply -k alert-forwarder/k8s/
 ```
 
-与当前线上版本一致的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073108.yaml`](k8s/alert-forwarder-quick-deploy-v2026073108.yaml)。新部署仍建议优先使用上面的集群内或外部集群清单，以便明确 Kubernetes 权限来源。
+与当前线上版本一致的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026073108.yaml`](k8s/alert-forwarder-quick-deploy-v2026073108.yaml)。快速清单和集群内清单在未找到 `alert-forwarder-secret` 时，会在数据 PVC 中自动生成并复用随机会话密钥；PVC 使用目标集群默认 StorageClass，NodePort 也由目标集群自动分配。外部集群模式仍必须提前创建包含目标集群 URL、Token 和 CA 的 Secret。
 
 该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
 

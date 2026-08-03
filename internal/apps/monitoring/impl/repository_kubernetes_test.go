@@ -53,7 +53,7 @@ func TestPreflightChecksNamespaceAndNamedClusterResources(t *testing.T) {
 		t.Fatal("expected permission checks")
 	}
 
-	var foundNamespaced, foundNamedClusterResource, foundClusterReadPermission bool
+	var foundNamespaced, foundNamedClusterResource, foundClusterReadPermission, foundNodeSubresourcePermission bool
 	for _, item := range attributes {
 		if item["resource"] == "configmaps" && item["namespace"] == "customer-monitoring" {
 			foundNamespaced = true
@@ -64,12 +64,95 @@ func TestPreflightChecksNamespaceAndNamedClusterResources(t *testing.T) {
 		if item["group"] == "discovery.k8s.io" && item["resource"] == "endpointslices" && item["verb"] == "list" {
 			foundClusterReadPermission = true
 		}
+		if item["group"] == "" && item["resource"] == "nodes/stats" && item["verb"] == "get" {
+			foundNodeSubresourcePermission = true
+		}
 	}
-	if !foundNamespaced || !foundNamedClusterResource || !foundClusterReadPermission {
+	if !foundNamespaced || !foundNamedClusterResource || !foundClusterReadPermission || !foundNodeSubresourcePermission {
 		t.Fatalf("preflight did not include expected resource scope: %#v", attributes)
 	}
 	if len(check.Warnings) != 0 {
 		t.Fatalf("expected custom namespace with complete bootstrap RBAC to have no warning, got %#v", check.Warnings)
+	}
+}
+
+func TestApplyDryRunHandlesBindingToRoleDeclaredInSameManifest(t *testing.T) {
+	var bindingPatched bool
+	var permissionChecked bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/apis/rbac.authorization.k8s.io/v1/clusterroles/example-reader":
+			if r.URL.Query().Get("dryRun") != "All" {
+				t.Fatalf("expected role server dry-run, got %s", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/apis/rbac.authorization.k8s.io/v1/clusterroles/example-reader":
+			http.NotFound(w, r)
+		case r.Method == http.MethodGet && r.URL.Path == "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/example-reader":
+			http.NotFound(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews":
+			var body struct {
+				Spec struct {
+					ResourceAttributes map[string]any `json:"resourceAttributes"`
+				} `json:"spec"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			attributes := body.Spec.ResourceAttributes
+			if attributes["resource"] != "clusterrolebindings" || attributes["verb"] != "create" {
+				t.Fatalf("unexpected permission check: %#v", attributes)
+			}
+			permissionChecked = true
+			_, _ = w.Write([]byte(`{"status":{"allowed":true}}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings/example-reader":
+			bindingPatched = true
+			http.Error(w, "binding must not be dry-run before its role exists", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewKubernetesClient(KubernetesAccess{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := `apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: example-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: example-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: example-reader
+subjects:
+  - kind: ServiceAccount
+    name: example
+    namespace: monitoring
+`
+	results, err := client.Apply(context.Background(), manifest, true)
+	if err != nil {
+		t.Fatalf("Apply returned error: %v", err)
+	}
+	if len(results) != 2 || !results[0].Success || !results[1].Success {
+		t.Fatalf("unexpected dry-run results: %#v", results)
+	}
+	if bindingPatched {
+		t.Fatal("binding server dry-run must be deferred until the declared role exists")
+	}
+	if !permissionChecked || !strings.Contains(results[1].Message, "实际安装时先创建") {
+		t.Fatalf("expected dependency-aware permission preflight, got %#v", results[1])
 	}
 }
 

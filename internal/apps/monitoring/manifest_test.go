@@ -90,6 +90,12 @@ func TestRenderDefaultConfig(t *testing.T) {
 	} else if len(documents) < 20 {
 		t.Fatalf("expected complete monitoring stack, got %d resources", len(documents))
 	}
+	if strings.Contains(bundle.StackYAML, `resources: ["nodes", "nodes/metrics", "services", "endpoints", "pods"]`) {
+		t.Fatalf("vmagent must not request list/watch for nodes/metrics:\n%s", bundle.StackYAML)
+	}
+	if !strings.Contains(bundle.StackYAML, "resources: [\"nodes/metrics\"]\n    verbs: [\"get\"]") {
+		t.Fatalf("vmagent nodes/metrics permission must be get-only:\n%s", bundle.StackYAML)
+	}
 }
 
 func TestRenderMetricsServerSupportsClusterLocalKubeletCertificates(t *testing.T) {
@@ -99,6 +105,12 @@ func TestRenderMetricsServerSupportsClusterLocalKubeletCertificates(t *testing.T
 	bundle, err := Render(config)
 	if err != nil {
 		t.Fatalf("Render returned error: %v", err)
+	}
+	if strings.Contains(bundle.StackYAML, `resources: ["pods", "nodes", "nodes/stats", "namespaces", "configmaps"]`) {
+		t.Fatalf("metrics-server must not request list/watch for nodes/stats:\n%s", bundle.StackYAML)
+	}
+	if !strings.Contains(bundle.StackYAML, "resources: [\"nodes/stats\"]\n    verbs: [\"get\"]") {
+		t.Fatalf("metrics-server nodes/stats permission must be get-only:\n%s", bundle.StackYAML)
 	}
 	if !strings.Contains(bundle.StackYAML, "--kubelet-insecure-tls") {
 		t.Fatalf("expected metrics-server to support kubelets using a cluster-local certificate authority")

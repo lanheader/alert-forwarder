@@ -141,6 +141,10 @@ func (c *KubernetesClient) Preflight(ctx context.Context, namespace string) (Clu
 		{group: "apps", resource: "daemonsets", verb: "patch", namespace: namespace},
 		{group: "rbac.authorization.k8s.io", resource: "clusterroles", verb: "patch", resourceName: "alert-forwarder-vmagent-" + namespace},
 		{group: "rbac.authorization.k8s.io", resource: "clusterrolebindings", verb: "patch", resourceName: "alert-forwarder-vmagent-" + namespace},
+		{group: "rbac.authorization.k8s.io", resource: "clusterroles", verb: "create"},
+		{group: "rbac.authorization.k8s.io", resource: "clusterrolebindings", verb: "create"},
+		{group: "rbac.authorization.k8s.io", resource: "clusterroles", verb: "bind", resourceName: "system:auth-delegator"},
+		{group: "rbac.authorization.k8s.io", resource: "roles", verb: "bind", namespace: "kube-system", resourceName: "extension-apiserver-authentication-reader"},
 		// Kubernetes 禁止权限提升。应用商店创建集群只读 ClusterRole
 		// 前，安装账号必须已经持有这些组件会授予的权限。
 		{group: "", resource: "configmaps", verb: "list"},
@@ -152,6 +156,8 @@ func (c *KubernetesClient) Preflight(ctx context.Context, namespace string) (Clu
 		{group: "", resource: "persistentvolumes", verb: "list"},
 		{group: "", resource: "pods", verb: "watch"},
 		{group: "", resource: "services", verb: "watch"},
+		{group: "", resource: "nodes/metrics", verb: "get"},
+		{group: "", resource: "nodes/stats", verb: "get"},
 		{group: "apps", resource: "deployments", verb: "watch"},
 		{group: "apps", resource: "statefulsets", verb: "watch"},
 		{group: "apps", resource: "daemonsets", verb: "watch"},
@@ -200,10 +206,23 @@ func (c *KubernetesClient) Apply(ctx context.Context, stackYAML string, dryRun b
 	})
 
 	results := make([]ResourceResult, 0, len(documents))
+	declaredRoles := collectDeclaredRBACRoles(documents)
 	for _, document := range documents {
 		result := ResourceResult{APIVersion: document.APIVersion, Kind: document.Kind, Namespace: document.Namespace, Name: document.Name, Action: "apply"}
 		if dryRun {
 			result.Action = "dry-run"
+			skipped, message, err := c.preflightDeclaredRoleBinding(ctx, document, declaredRoles)
+			if err != nil {
+				result.Message = err.Error()
+				results = append(results, result)
+				return results, fmt.Errorf("预检 %s %s/%s 失败: %w", document.Kind, document.Namespace, document.Name, err)
+			}
+			if skipped {
+				result.Success = true
+				result.Message = message
+				results = append(results, result)
+				continue
+			}
 		}
 		if err := c.applyDocument(ctx, document, dryRun); err != nil {
 			result.Message = err.Error()

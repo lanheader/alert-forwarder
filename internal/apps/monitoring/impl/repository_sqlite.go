@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"alert-forwarder/internal/storage"
@@ -14,6 +15,7 @@ import (
 
 type Store struct {
 	sqlitePath string
+	loadMu     sync.Mutex
 }
 
 func NewStore(sqlitePath string) *Store {
@@ -21,6 +23,9 @@ func NewStore(sqlitePath string) *Store {
 }
 
 func (s *Store) Load(ctx context.Context) (State, error) {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+
 	db, err := s.open()
 	if err != nil {
 		return State{}, err
@@ -46,20 +51,9 @@ func (s *Store) Load(ctx context.Context) (State, error) {
 			return State{}, err
 		}
 	}
-	publishManagedMigration, err := shouldPublishManagedScrapeMigration(ctx, db, config, activeRevisionID)
+	config, activeRevisionID, err = s.applyManagedMigrations(ctx, db)
 	if err != nil {
 		return State{}, err
-	}
-	if publishManagedMigration {
-		bundle, err := Render(config)
-		if err != nil {
-			return State{}, fmt.Errorf("render managed monitoring migration: %w", err)
-		}
-		revision, err := publishConfig(ctx, db, config, bundle, "system", "自动迁移 Java 微服务采集任务")
-		if err != nil {
-			return State{}, fmt.Errorf("publish managed monitoring migration: %w", err)
-		}
-		activeRevisionID = revision.ID
 	}
 
 	revisions, err := listRevisions(ctx, db, 30)
@@ -85,6 +79,59 @@ func (s *Store) Load(ctx context.Context) (State, error) {
 	}
 
 	return state, nil
+}
+
+func (s *Store) applyManagedMigrations(ctx context.Context, db *sql.DB) (Config, int64, error) {
+	// Load 已串行化；这里仍重新读取活动版本，确保迁移判断基于数据库
+	// 中最新的 revision，而不是基于规范化和回写前的内存快照。
+	config, activeRevisionID, _, err := loadConfig(ctx, db)
+	if err != nil {
+		return Config{}, 0, err
+	}
+	publishManagedMigration, err := shouldPublishManagedScrapeMigration(ctx, db, config, activeRevisionID)
+	if err != nil {
+		return Config{}, 0, err
+	}
+	publishRBACMigration, err := shouldPublishManagedStackRBACMigration(ctx, db, activeRevisionID)
+	if err != nil {
+		return Config{}, 0, err
+	}
+	if !publishManagedMigration && !publishRBACMigration {
+		return config, activeRevisionID, nil
+	}
+	if publishRBACMigration {
+		config, _, err = migrateManagedStackRBACConfig(config)
+		if err != nil {
+			return Config{}, 0, fmt.Errorf("migrate managed monitoring RBAC: %w", err)
+		}
+	}
+	bundle, err := Render(config)
+	if err != nil {
+		return Config{}, 0, fmt.Errorf("render managed monitoring migration: %w", err)
+	}
+	summary := "自动迁移 Java 微服务采集任务"
+	if publishRBACMigration {
+		summary = "自动修复监控组件 RBAC 权限"
+	}
+	if publishManagedMigration && publishRBACMigration {
+		summary = "自动迁移采集任务并修复监控组件 RBAC 权限"
+	}
+	revision, err := publishConfig(ctx, db, config, bundle, "system", summary)
+	if err != nil {
+		return Config{}, 0, fmt.Errorf("publish managed monitoring migration: %w", err)
+	}
+	return config, revision.ID, nil
+}
+
+func shouldPublishManagedStackRBACMigration(ctx context.Context, db *sql.DB, activeRevisionID int64) (bool, error) {
+	if activeRevisionID <= 0 {
+		return false, nil
+	}
+	revision, err := getRevision(ctx, db, activeRevisionID, true)
+	if err != nil {
+		return false, err
+	}
+	return stackYAMLHasLegacyNodeSubresourceRBAC(revision.StackYAML), nil
 }
 
 func (s *Store) SaveDraft(ctx context.Context, config Config, username string) (Config, error) {

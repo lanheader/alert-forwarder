@@ -90,12 +90,23 @@ rules:
     verbs: ["create"]
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterroles"]
+    resourceNames: ["system:auth-delegator"]
+    verbs: ["bind"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles"]
+    resourceNames: ["extension-apiserver-authentication-reader"]
+    verbs: ["bind"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
     resourceNames:
       - alert-forwarder-vmagent-monitoring
       - alert-forwarder-kube-state-metrics-monitoring
       - alert-forwarder-alloy-monitoring
       - system:alert-forwarder-metrics-server-monitoring
     verbs: ["get", "update", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["create"]
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterrolebindings"]
     resourceNames:
@@ -106,10 +117,16 @@ rules:
       - alert-forwarder-metrics-server-auth-delegator-monitoring
     verbs: ["get", "update", "patch"]
   - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["create"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     resourceNames:
       - alert-forwarder-metrics-server-auth-reader
     verbs: ["get", "update", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["create"]
   - apiGroups: ["apiregistration.k8s.io"]
     resources: ["apiservices"]
     resourceNames: ["v1beta1.metrics.k8s.io"]
@@ -145,8 +162,11 @@ metadata:
     app.kubernetes.io/managed-by: alert-forwarder
 rules:
   - apiGroups: [""]
-    resources: ["nodes", "nodes/metrics", "services", "endpoints", "pods"]
+    resources: ["nodes", "services", "endpoints", "pods"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
   - apiGroups: ["discovery.k8s.io"]
     resources: ["endpointslices"]
     verbs: ["get", "list", "watch"]
@@ -258,8 +278,11 @@ rules:
     resources: ["nodes/metrics"]
     verbs: ["get"]
   - apiGroups: [""]
-    resources: ["pods", "nodes", "nodes/stats", "namespaces", "configmaps"]
+    resources: ["pods", "nodes", "namespaces", "configmaps"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["nodes/stats"]
+    verbs: ["get"]
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1

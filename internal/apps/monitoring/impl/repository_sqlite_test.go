@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -199,6 +200,132 @@ scrape_configs:
 		t.Fatalf("unmarshal persisted config returned error: %v", err)
 	}
 	assertManagedScrapeJobsMigrated(t, persisted.VictoriaMetrics.Jobs)
+}
+
+func TestStoreLoadMigratesLegacyMonitoringRBAC(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "monitoring.db"))
+	ctx := context.Background()
+	config := DefaultConfig()
+	legacyManifest := `apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alert-forwarder-vmagent-monitoring
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - nodes/metrics
+      - services
+      - endpoints
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+`
+	component := config.Stack.MonitoringComponents["vmagent"]
+	component.Manifest = legacyManifest
+	config.Stack.MonitoringComponents["vmagent"] = component
+	config.Stack.Manifests["vmagent"] = legacyManifest
+	bundle, err := Render(config)
+	if err != nil {
+		t.Fatalf("Render returned error: %v", err)
+	}
+	if !stackYAMLHasLegacyNodeSubresourceRBAC(bundle.StackYAML) {
+		t.Fatalf("expected legacy RBAC to be detected:\n%s", bundle.StackYAML)
+	}
+
+	db, err := store.open()
+	if err != nil {
+		t.Fatalf("open returned error: %v", err)
+	}
+	legacyRevision, err := publishConfig(ctx, db, config, bundle, "system", "legacy RBAC release")
+	_ = db.Close()
+	if err != nil {
+		t.Fatalf("publishConfig returned error: %v", err)
+	}
+
+	const concurrentLoads = 8
+	states := make(chan State, concurrentLoads)
+	errors := make(chan error, concurrentLoads)
+	var wait sync.WaitGroup
+	for range concurrentLoads {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			state, loadErr := store.Load(ctx)
+			states <- state
+			errors <- loadErr
+		}()
+	}
+	wait.Wait()
+	close(states)
+	close(errors)
+	for loadErr := range errors {
+		if loadErr != nil {
+			t.Fatalf("concurrent Load returned error: %v", loadErr)
+		}
+	}
+	state := <-states
+	for concurrentState := range states {
+		if concurrentState.ActiveRevisionID != state.ActiveRevisionID {
+			t.Fatalf("concurrent migrations published different revisions: %d and %d", state.ActiveRevisionID, concurrentState.ActiveRevisionID)
+		}
+	}
+	if state.ActiveRevisionID == legacyRevision.ID {
+		t.Fatalf("expected RBAC migration to publish a new active revision, still %d", state.ActiveRevisionID)
+	}
+	activeRevision, _, err := store.ActiveBundle(ctx)
+	if err != nil {
+		t.Fatalf("ActiveBundle returned error: %v", err)
+	}
+	if stackYAMLHasLegacyNodeSubresourceRBAC(activeRevision.StackYAML) {
+		t.Fatalf("active revision still contains legacy RBAC:\n%s", activeRevision.StackYAML)
+	}
+	if !strings.Contains(activeRevision.StackYAML, "- nodes/metrics") {
+		t.Fatalf("active revision is missing get-only nodes/metrics permission:\n%s", activeRevision.StackYAML)
+	}
+	if stackYAMLHasLegacyNodeSubresourceRBAC(state.Config.Stack.MonitoringComponents["vmagent"].Manifest) {
+		t.Fatal("expected persisted vmagent component manifest to be migrated")
+	}
+
+	reloaded, err := store.Load(ctx)
+	if err != nil {
+		t.Fatalf("second Load returned error: %v", err)
+	}
+	if reloaded.ActiveRevisionID != state.ActiveRevisionID {
+		t.Fatalf("expected RBAC migration to be idempotent, revisions changed from %d to %d", state.ActiveRevisionID, reloaded.ActiveRevisionID)
+	}
+}
+
+func TestStackYAMLHasLegacyNodeSubresourceRBACWithBlockLists(t *testing.T) {
+	manifest := `apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alert-forwarder-vmagent-monitoring
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - nodes/metrics
+      - services
+    verbs:
+      - get
+      - list
+      - watch
+`
+	if !stackYAMLHasLegacyNodeSubresourceRBAC(manifest) {
+		t.Fatal("expected serialized block-list RBAC to be detected")
+	}
+	migrated, changed, err := migrateLegacyNodeSubresourceRBACRules(manifest)
+	if err != nil {
+		t.Fatalf("migrateLegacyNodeSubresourceRBACRules returned error: %v", err)
+	}
+	if !changed || stackYAMLHasLegacyNodeSubresourceRBAC(migrated) {
+		t.Fatalf("expected migrated RBAC to be get-only:\n%s", migrated)
+	}
 }
 
 func assertManagedScrapeJobsMigrated(t *testing.T, jobs []ScrapeJob) {

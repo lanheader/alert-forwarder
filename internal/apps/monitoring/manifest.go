@@ -258,6 +258,21 @@ func RenderSelectedManifest(config Config, selection InstallSelection) (string, 
 			collected = append(collected, document)
 		}
 	}
+	if len(moduleKeys) > 0 {
+		sharedYAML, err := renderStack(config)
+		if err != nil {
+			return "", err
+		}
+		sharedDocuments, err := parseResourceDocuments(sharedYAML)
+		if err != nil {
+			return "", err
+		}
+		for _, document := range sharedDocuments {
+			if isMonitoringSyncSecret(document) {
+				appendDocuments([]resourceDocument{document})
+			}
+		}
+	}
 
 	for _, key := range moduleKeys {
 		if !isApplicationManifestKey(key) {
@@ -300,7 +315,11 @@ func RenderSelectedManifest(config Config, selection InstallSelection) (string, 
 }
 
 func isSharedStackResource(document resourceDocument) bool {
-	return document.Kind == "Namespace" || (document.Kind == "Secret" && document.Name == "alert-forwarder-monitoring-sync")
+	return document.Kind == "Namespace" || isMonitoringSyncSecret(document)
+}
+
+func isMonitoringSyncSecret(document resourceDocument) bool {
+	return document.Kind == "Secret" && document.Name == "alert-forwarder-monitoring-sync"
 }
 
 func isApplicationManifestKey(application string) bool {

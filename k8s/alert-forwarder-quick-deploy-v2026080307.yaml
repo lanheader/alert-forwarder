@@ -1,6 +1,6 @@
 # Alert Forwarder 快速部署清单
 # 更新日期：2026-08-03
-# 已验证镜像：docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080305
+# 已验证镜像：docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080307
 #
 # 可选：提前创建 Secret 以自行管理会话密钥；未创建时会在 PVC 中自动生成并持久化随机密钥：
 # kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
@@ -9,7 +9,7 @@
 #   --dry-run=client -o yaml | kubectl apply -f -
 #
 # 部署：
-# kubectl apply -f k8s/alert-forwarder-quick-deploy-v2026080305.yaml
+# kubectl apply -f k8s/alert-forwarder-quick-deploy-v2026080307.yaml
 # kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
 # kubectl -n logging port-forward service/alert-forwarder 8080:8080
 #
@@ -382,7 +382,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: init-nginx-data
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080305
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080307
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -400,7 +400,7 @@ spec:
               mountPath: /data
       containers:
         - name: alert-forwarder
-          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080305
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080307
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh

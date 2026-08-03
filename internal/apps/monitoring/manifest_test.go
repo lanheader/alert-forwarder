@@ -309,6 +309,45 @@ spec:
 	}
 }
 
+func TestRenderSelectedMonitoringManifestIncludesCurrentSyncSecret(t *testing.T) {
+	config := DefaultConfig()
+	config.Stack.Namespace = "project-jitu"
+	config.SyncToken = "current-environment-sync-token"
+
+	manifest, err := RenderSelectedManifest(config, InstallSelection{Modules: []string{"grafana", "loki"}})
+	if err != nil {
+		t.Fatalf("RenderSelectedManifest returned error: %v", err)
+	}
+	documents, err := parseResourceDocuments(manifest)
+	if err != nil {
+		t.Fatalf("selected monitoring manifest is invalid: %v", err)
+	}
+	secretCount := 0
+	for _, document := range documents {
+		if document.Kind == "Namespace" {
+			t.Fatalf("selected monitoring manifest must not patch the target Namespace:\n%s", manifest)
+		}
+		if document.Kind != "Secret" || document.Name != "alert-forwarder-monitoring-sync" {
+			continue
+		}
+		secretCount++
+		if document.Namespace != "project-jitu" {
+			t.Fatalf("unexpected sync Secret namespace %q", document.Namespace)
+		}
+		for _, expected := range []string{
+			"token: current-environment-sync-token",
+			"grafana-admin-password: current-environment-sync-token",
+		} {
+			if !strings.Contains(string(document.Body), expected) {
+				t.Fatalf("sync Secret is missing %q:\n%s", expected, document.Body)
+			}
+		}
+	}
+	if secretCount != 1 {
+		t.Fatalf("expected exactly one shared sync Secret, got %d:\n%s", secretCount, manifest)
+	}
+}
+
 func TestDefaultConfigUsesDynamicRedisExporterScrapeJob(t *testing.T) {
 	config := NormalizeConfig(DefaultConfig())
 	foundDynamic := false
@@ -426,6 +465,9 @@ func TestRenderSelectedManifestContainsOnlyRequestedBuiltInApplication(t *testin
 	}
 	if strings.Contains(manifest, "name: nginx") || strings.Contains(manifest, "name: nginx-config") {
 		t.Fatalf("selected manifest must not contain unrelated nginx resources:\n%s", manifest)
+	}
+	if strings.Contains(manifest, "name: alert-forwarder-monitoring-sync") {
+		t.Fatalf("standard middleware manifest must not contain monitoring sync Secret:\n%s", manifest)
 	}
 }
 

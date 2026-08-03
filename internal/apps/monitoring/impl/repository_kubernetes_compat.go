@@ -11,12 +11,13 @@ import (
 )
 
 var immutableWorkloadFields = map[string][]string{
-	"Deployment":  {"selector"},
-	"DaemonSet":   {"selector"},
-	"StatefulSet": {"selector", "serviceName", "podManagementPolicy", "volumeClaimTemplates"},
+	"Deployment":            {"selector"},
+	"DaemonSet":             {"selector"},
+	"StatefulSet":           {"selector", "serviceName", "podManagementPolicy", "volumeClaimTemplates"},
+	"PersistentVolumeClaim": nil,
 }
 
-// prepareWorkloadDocument keeps immutable fields from an existing workload so
+// prepareWorkloadDocument keeps immutable fields from existing resources so
 // older project manifests can be updated without requiring manual deletion.
 func (c *KubernetesClient) prepareWorkloadDocument(ctx context.Context, path string, document resourceDocument) (resourceDocument, error) {
 	fields, supported := immutableWorkloadFields[document.Kind]
@@ -48,12 +49,18 @@ func (c *KubernetesClient) prepareWorkloadDocument(ctx context.Context, path str
 		return document, nil
 	}
 
-	for _, field := range fields {
-		if value, exists := existingSpec[field]; exists {
-			desiredSpec[field] = value
+	if document.Kind == "PersistentVolumeClaim" {
+		// Component updates must not implicitly resize or rebind existing data.
+		// Explicit storage expansion remains an operator-controlled operation.
+		desired["spec"] = existingSpec
+	} else {
+		for _, field := range fields {
+			if value, exists := existingSpec[field]; exists {
+				desiredSpec[field] = value
+			}
 		}
+		preserveSelectorLabels(desiredSpec, existingSpec)
 	}
-	preserveSelectorLabels(desiredSpec, existingSpec)
 
 	body, err := yaml.Marshal(desired)
 	if err != nil {

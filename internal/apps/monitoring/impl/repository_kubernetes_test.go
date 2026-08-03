@@ -388,6 +388,73 @@ spec:
 	}
 }
 
+func TestApplyPreservesExistingPersistentVolumeClaimSpec(t *testing.T) {
+	var patched map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{
+  "apiVersion":"v1",
+  "kind":"PersistentVolumeClaim",
+  "metadata":{"name":"alert-forwarder-victoria-metrics-data","namespace":"monitoring"},
+  "spec":{
+    "accessModes":["ReadWriteOnce"],
+    "resources":{"requests":{"storage":"20Gi"}},
+    "storageClassName":"legacy-storage",
+    "volumeMode":"Filesystem",
+    "volumeName":"pvc-existing-volume"
+  }
+}`))
+		case http.MethodPatch:
+			if r.URL.Query().Get("dryRun") != "All" {
+				t.Fatalf("expected server dry-run, got query %s", r.URL.RawQuery)
+			}
+			if err := yaml.NewDecoder(r.Body).Decode(&patched); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewKubernetesClient(KubernetesAccess{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := `apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alert-forwarder-victoria-metrics-data
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: new-storage
+  resources:
+    requests:
+      storage: 100Gi
+`
+	if _, err := client.Apply(context.Background(), manifest, true); err != nil {
+		t.Fatalf("Apply returned error: %v", err)
+	}
+
+	spec, _ := nestedObject(patched, "spec")
+	if spec["storageClassName"] != "legacy-storage" || spec["volumeName"] != "pvc-existing-volume" {
+		t.Fatalf("existing PVC binding fields were not preserved: %#v", spec)
+	}
+	resources, _ := nestedObject(spec, "resources")
+	requests, _ := nestedObject(resources, "requests")
+	if requests["storage"] != "20Gi" {
+		t.Fatalf("existing PVC capacity was not preserved: %#v", requests)
+	}
+	accessModes, ok := spec["accessModes"].([]any)
+	if !ok || len(accessModes) != 1 || accessModes[0] != "ReadWriteOnce" {
+		t.Fatalf("existing PVC access modes were not preserved: %#v", spec["accessModes"])
+	}
+}
+
 func TestListMiddlewareProbeTargetsOnlyReturnsHTTPCapableServices(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

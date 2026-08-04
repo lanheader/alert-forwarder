@@ -27,7 +27,7 @@ type SyncBundle struct {
 }
 
 type KubernetesAccess struct {
-	ConnectionMode    string
+	ConnectionMode     string
 	URL                string
 	BearerToken        string
 	CAFile             string
@@ -118,7 +118,7 @@ type Service interface {
 	Deploy(context.Context, int64, KubernetesAccess, string, bool) (Deployment, []ResourceResult, error)
 	Rollback(context.Context, int64, KubernetesAccess, string) (Revision, Deployment, []ResourceResult, error)
 	Uninstall(context.Context, KubernetesAccess, string, bool) (Deployment, []ResourceResult, error)
-	Preflight(context.Context, KubernetesAccess, string) (ClusterCheck, error)
+	Preflight(context.Context, KubernetesAccess, string, *Config) (ClusterCheck, error)
 	StackStatus(context.Context, KubernetesAccess) (map[string]any, error)
 	SyncBundle(context.Context, string, string) (SyncBundle, error)
 	HTTPDiscovery(context.Context, string, string) ([]HTTPTargetGroup, string, error)

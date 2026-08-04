@@ -3,10 +3,63 @@ package impl
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestPreflightBuiltInApplicationsContinuesAfterApplicationFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`))
+			return
+		}
+		if r.Method != http.MethodPatch {
+			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/deployments/nginx") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"nginx deployment rejected","reason":"Invalid","code":422}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	client, err := NewKubernetesClient(KubernetesAccess{URL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, _ := ensureBuiltInApplicationsSeeded(DefaultConfig())
+	config.Stack.Namespace = "monitoring"
+	config.Stack.Common.Environments[0].Namespace = "monitoring"
+	config.Stack.Applications = map[string]ApplicationSpec{
+		"nginx":     config.Stack.Applications["nginx"],
+		"zookeeper": config.Stack.Applications["zookeeper"],
+	}
+
+	checks := preflightBuiltInApplications(context.Background(), client, NormalizeConfig(config))
+	if len(checks) != 2 {
+		t.Fatalf("expected two application checks, got %#v", checks)
+	}
+	byApplication := make(map[string]ApplicationPreflightCheck, len(checks))
+	for _, check := range checks {
+		byApplication[check.Application] = check
+	}
+	nginx := byApplication["nginx"]
+	if nginx.Success || !strings.Contains(nginx.Error, "nginx deployment rejected") || nginx.CheckedResource == 0 {
+		t.Fatalf("expected nginx preflight failure with resource details, got %#v", nginx)
+	}
+	zookeeper := byApplication["zookeeper"]
+	if !zookeeper.Success || zookeeper.ResourceCount == 0 || zookeeper.CheckedResource != zookeeper.ResourceCount {
+		t.Fatalf("expected zookeeper preflight success, got %#v", zookeeper)
+	}
+}
 
 func TestPublishedVMAgentBundleIncludesStaticTargetUpdates(t *testing.T) {
 	ctx := context.Background()

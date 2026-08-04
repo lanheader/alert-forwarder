@@ -38,6 +38,7 @@ type Deployment = monitoringmodel.Deployment
 type State = monitoringmodel.State
 type ClusterCheck = monitoringmodel.ClusterCheck
 type PermissionCheck = monitoringmodel.PermissionCheck
+type ApplicationPreflightCheck = monitoringmodel.ApplicationPreflightCheck
 type Preview = monitoringmodel.Preview
 type SyncBundle = monitoringmodel.SyncBundle
 type KubernetesAccess = monitoringmodel.KubernetesAccess

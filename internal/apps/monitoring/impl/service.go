@@ -425,17 +425,90 @@ func (c *Controller) DeleteManifest(ctx context.Context, manifest string, access
 	return deployment, results, nil
 }
 
-func (c *Controller) Preflight(ctx context.Context, access KubernetesAccess, namespace string) (ClusterCheck, error) {
+func (c *Controller) Preflight(ctx context.Context, access KubernetesAccess, namespace string, requestedConfig *Config) (ClusterCheck, error) {
+	state, err := c.store.Load(ctx)
+	if err != nil {
+		return ClusterCheck{}, err
+	}
+	config := state.Config
+	if requestedConfig != nil {
+		config = *requestedConfig
+		if strings.TrimSpace(config.SyncToken) == "" {
+			config.SyncToken = state.Config.SyncToken
+		}
+	}
+	config, _ = ensureBuiltInApplicationsSeeded(config)
+	config = NormalizeConfig(config)
+	if strings.TrimSpace(namespace) != "" {
+		config.Stack.Namespace = strings.TrimSpace(namespace)
+		for index := range config.Stack.Common.Environments {
+			if config.Stack.Common.Environments[index].Key == config.Stack.Common.SelectedEnvironment {
+				config.Stack.Common.Environments[index].Namespace = config.Stack.Namespace
+				break
+			}
+		}
+	}
+
 	client, err := NewKubernetesClient(access)
 	if err != nil {
 		return ClusterCheck{}, err
 	}
-	if strings.TrimSpace(namespace) == "" {
-		if state, loadErr := c.store.Load(ctx); loadErr == nil {
-			namespace = state.Config.Stack.Namespace
-		}
+	check, err := client.Preflight(ctx, config.Stack.Namespace)
+	if err != nil {
+		return ClusterCheck{}, err
 	}
-	return client.Preflight(ctx, namespace)
+	check.ApplicationPreflights = preflightBuiltInApplications(ctx, client, config)
+	return check, nil
+}
+
+func preflightBuiltInApplications(ctx context.Context, client *KubernetesClient, config Config) []ApplicationPreflightCheck {
+	applications := catalogApplications(config.Stack.Applications)
+	keys := make([]string, 0, len(applications))
+	for key := range applications {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	checks := make([]ApplicationPreflightCheck, 0, len(keys))
+	for _, key := range keys {
+		application := applications[key]
+		check := ApplicationPreflightCheck{
+			Application: key,
+			Name:        firstNonEmpty(strings.TrimSpace(application.Name), key),
+			Category:    strings.TrimSpace(application.Category),
+			Namespace:   config.Stack.Namespace,
+			Resources:   []ResourceResult{},
+		}
+		manifest, err := RenderSelectedManifest(config, InstallSelection{Applications: []string{key}})
+		if err != nil {
+			check.Error = err.Error()
+			checks = append(checks, check)
+			continue
+		}
+		documents, err := parseResourceDocuments(manifest)
+		if err != nil {
+			check.Error = err.Error()
+			checks = append(checks, check)
+			continue
+		}
+		check.ResourceCount = len(documents)
+		for _, document := range documents {
+			if strings.TrimSpace(document.Namespace) != "" {
+				check.Namespace = document.Namespace
+				break
+			}
+		}
+
+		resources, applyErr := client.Apply(ctx, manifest, true)
+		check.Resources = resources
+		check.CheckedResource = len(resources)
+		check.Success = applyErr == nil
+		if applyErr != nil {
+			check.Error = applyErr.Error()
+		}
+		checks = append(checks, check)
+	}
+	return checks
 }
 
 func (c *Controller) StackStatus(ctx context.Context, access KubernetesAccess) (map[string]any, error) {

@@ -752,6 +752,35 @@ body {
   min-width: 720px;
 }
 
+.marketplace-preflight-collapse {
+  border-top: 0;
+}
+
+.marketplace-preflight-collapse__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.marketplace-preflight-collapse__title strong {
+  font-size: 15px;
+}
+
+.marketplace-preflight-resources {
+  padding: 4px 14px 14px 46px;
+}
+
+.marketplace-preflight-error {
+  color: var(--el-color-danger);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.marketplace-preflight-error.is-empty {
+  color: var(--console-muted);
+}
+
 .marketplace-section {
   display: grid;
   gap: 16px;
@@ -1295,6 +1324,17 @@ body {
   .marketplace-command-card__actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .marketplace-preflight-collapse__title {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 0;
+  }
+
+  .marketplace-preflight-resources {
+    padding-left: 0;
   }
 
   .app-manifest-toolbar {

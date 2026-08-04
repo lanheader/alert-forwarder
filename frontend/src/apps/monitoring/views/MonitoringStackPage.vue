@@ -38,34 +38,97 @@
     </el-card>
 
     <SectionCard v-if="preflightResult" title="集群环境检查">
-      <el-descriptions :column="3" border>
-        <el-descriptions-item label="连接状态">{{ preflightResult.connected ? '连接成功' : '连接失败' }}</el-descriptions-item>
-        <el-descriptions-item label="Kubernetes 版本">{{ preflightResult.version || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="节点架构">{{ (preflightResult.architectures || []).join('、') || '-' }}</el-descriptions-item>
-      </el-descriptions>
-      <div class="marketplace-preflight-table">
-        <el-table :data="preflightResult.permissions || []" border class="section-gap">
-          <el-table-column prop="verb" label="操作" width="120" />
-          <el-table-column prop="resource" label="资源" />
-          <el-table-column label="范围" min-width="240">
-            <template #default="{ row }">{{ row.namespace || '集群' }}{{ row.resource_name ? ` / ${row.resource_name}` : '' }}</template>
-          </el-table-column>
-          <el-table-column label="结果" width="120">
-            <template #default="{ row }">
-              <el-tag :type="row.allowed ? 'success' : 'danger'">{{ row.allowed ? '允许' : '缺少权限' }}</el-tag>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-      <el-alert
-        v-for="warning in preflightResult.warnings || []"
-        :key="warning"
-        :title="warning"
-        type="warning"
-        show-icon
-        :closable="false"
-        class="section-gap"
-      />
+      <el-collapse v-model="preflightSections" class="marketplace-preflight-collapse">
+        <el-collapse-item name="cluster">
+          <template #title>
+            <div class="marketplace-preflight-collapse__title">
+              <strong>集群基础检查</strong>
+              <el-tag size="small" :type="deniedPermissionCount ? 'danger' : 'success'">
+                {{ deniedPermissionCount ? `${deniedPermissionCount} 项缺少权限` : '连接与权限正常' }}
+              </el-tag>
+            </div>
+          </template>
+          <el-descriptions :column="3" border>
+            <el-descriptions-item label="连接状态">{{ preflightResult.connected ? '连接成功' : '连接失败' }}</el-descriptions-item>
+            <el-descriptions-item label="Kubernetes 版本">{{ preflightResult.version || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="节点架构">{{ (preflightResult.architectures || []).join('、') || '-' }}</el-descriptions-item>
+          </el-descriptions>
+          <div class="marketplace-preflight-table">
+            <el-table :data="preflightResult.permissions || []" border class="section-gap">
+              <el-table-column prop="verb" label="操作" width="120" />
+              <el-table-column prop="resource" label="资源" />
+              <el-table-column label="范围" min-width="240">
+                <template #default="{ row }">{{ row.namespace || '集群' }}{{ row.resource_name ? ` / ${row.resource_name}` : '' }}</template>
+              </el-table-column>
+              <el-table-column label="结果" width="120">
+                <template #default="{ row }">
+                  <el-tag :type="row.allowed ? 'success' : 'danger'">{{ row.allowed ? '允许' : '缺少权限' }}</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <el-alert
+            v-for="warning in preflightResult.warnings || []"
+            :key="warning"
+            :title="warning"
+            type="warning"
+            show-icon
+            :closable="false"
+            class="section-gap"
+          />
+        </el-collapse-item>
+
+        <el-collapse-item name="applications">
+          <template #title>
+            <div class="marketplace-preflight-collapse__title">
+              <strong>标准中间件安装预检</strong>
+              <el-tag size="small" :type="failedApplicationPreflightCount ? 'danger' : 'success'">
+                {{ failedApplicationPreflightCount ? `${failedApplicationPreflightCount} 个应用失败` : `${applicationPreflightChecks.length} 个应用通过` }}
+              </el-tag>
+            </div>
+          </template>
+          <div class="marketplace-preflight-table">
+            <el-table :data="applicationPreflightChecks" row-key="application" border empty-text="没有可预检的标准中间件">
+              <el-table-column type="expand" width="48">
+                <template #default="{ row }">
+                  <div class="marketplace-preflight-resources">
+                    <el-table :data="row.resources || []" size="small" border empty-text="未执行到具体 Kubernetes 资源">
+                      <el-table-column prop="kind" label="类型" width="160" />
+                      <el-table-column label="资源" min-width="260">
+                        <template #default="{ row: resource }">
+                          {{ resource.namespace ? `${resource.namespace}/` : '' }}{{ resource.name }}
+                        </template>
+                      </el-table-column>
+                      <el-table-column label="结果" width="110">
+                        <template #default="{ row: resource }">
+                          <el-tag size="small" :type="resource.success ? 'success' : 'danger'">{{ resource.success ? '通过' : '失败' }}</el-tag>
+                        </template>
+                      </el-table-column>
+                      <el-table-column prop="message" label="说明" min-width="360" show-overflow-tooltip />
+                    </el-table>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column prop="name" label="应用" min-width="170" />
+              <el-table-column prop="category" label="分类" min-width="130" />
+              <el-table-column prop="namespace" label="目标命名空间" min-width="170" />
+              <el-table-column label="资源进度" width="110">
+                <template #default="{ row }">{{ row.checked_resource_count || 0 }}/{{ row.resource_count || 0 }}</template>
+              </el-table-column>
+              <el-table-column label="结果" width="110">
+                <template #default="{ row }">
+                  <el-tag :type="row.success ? 'success' : 'danger'">{{ row.success ? '通过' : '失败' }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="错误" min-width="360">
+                <template #default="{ row }">
+                  <span :class="['marketplace-preflight-error', { 'is-empty': !row.error }]">{{ row.error || '-' }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </el-collapse-item>
+      </el-collapse>
     </SectionCard>
 
     <el-tabs v-model="pageTab" class="marketplace-page-tabs">
@@ -813,6 +876,7 @@ const form = ref(null)
 const catalog = ref({})
 const stackStatus = ref(null)
 const preflightResult = ref(null)
+const preflightSections = ref([])
 const namespaceOptions = ref([])
 const storageClasses = ref([])
 const activeMonitoringApp = ref(null)
@@ -1138,14 +1202,19 @@ const clusterCheckState = computed(() => {
     return { text: '尚未检查', type: 'info' }
   }
   const denied = (preflightResult.value.permissions || []).filter((item) => !item.allowed).length
+  const failedApplications = (preflightResult.value.application_preflights || []).filter((item) => !item.success).length
   if (!preflightResult.value.connected) {
     return { text: '连接失败', type: 'danger' }
   }
-  if (denied > 0 || (preflightResult.value.warnings || []).length > 0) {
+  if (denied > 0 || failedApplications > 0 || (preflightResult.value.warnings || []).length > 0) {
     return { text: '需要处理', type: 'warning' }
   }
   return { text: '检查通过', type: 'success' }
 })
+
+const applicationPreflightChecks = computed(() => preflightResult.value?.application_preflights || [])
+const failedApplicationPreflightCount = computed(() => applicationPreflightChecks.value.filter((item) => !item.success).length)
+const deniedPermissionCount = computed(() => (preflightResult.value?.permissions || []).filter((item) => !item.allowed).length)
 
 const statusText = computed(() => {
   if (!enabledResourceCount.value) {
@@ -1289,12 +1358,17 @@ async function preflight() {
   }
   try {
     checking.value = true
-    preflightResult.value = await apiPost('/api/web/monitoring/preflight', { namespace: form.value.stack.namespace })
+    preflightResult.value = await apiPost('/api/web/monitoring/preflight', {
+      namespace: form.value.stack.namespace,
+      config: form.value
+    })
+    preflightSections.value = ['cluster', 'applications']
     storageClasses.value = preflightResult.value.storage_classes || []
     namespaceOptions.value = Array.from(new Set([...namespaceOptions.value, ...(preflightResult.value.namespaces || [])])).sort((left, right) => left.localeCompare(right, 'zh-CN'))
     const denied = (preflightResult.value.permissions || []).filter((item) => !item.allowed)
-    if (denied.length) {
-      ElMessage.warning(`集群连接成功，但缺少 ${denied.length} 项安装权限`)
+    const failedApplications = (preflightResult.value.application_preflights || []).filter((item) => !item.success)
+    if (denied.length || failedApplications.length) {
+      ElMessage.warning(`检查完成：缺少 ${denied.length} 项权限，${failedApplications.length} 个中间件预检失败`)
     } else {
       ElMessage.success('集群连接和安装权限检查通过')
     }

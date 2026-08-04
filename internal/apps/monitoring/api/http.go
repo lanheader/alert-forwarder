@@ -377,12 +377,13 @@ func (h *Handler) handleAPIMonitoringPreflight(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		Namespace string `json:"namespace"`
+		Namespace string             `json:"namespace"`
+		Config    *monitoring.Config `json:"config"`
 	}
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		return
 	}
-	check, err := h.monitoring.Preflight(r.Context(), h.monitoringKubernetesAccess(), req.Namespace)
+	check, err := h.monitoring.Preflight(r.Context(), h.monitoringKubernetesAccess(), req.Namespace, req.Config)
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "Kubernetes 集群预检失败: "+err.Error())
 		return
@@ -558,7 +559,7 @@ func (h *Handler) monitoringKubernetesAccess() monitoring.KubernetesAccess {
 	settings := h.service.CurrentRuntimeSettings().Inspect.Kubernetes
 	return monitoring.KubernetesAccess{
 		ConnectionMode: settings.ConnectionMode,
-		URL: settings.URL, BearerToken: settings.BearerToken, CAFile: settings.CAFile,
+		URL:            settings.URL, BearerToken: settings.BearerToken, CAFile: settings.CAFile,
 		InsecureSkipVerify: settings.InsecureSkipVerify, Timeout: settings.Timeout,
 	}
 }

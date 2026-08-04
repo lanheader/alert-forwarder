@@ -346,13 +346,26 @@ type State struct {
 }
 
 type ClusterCheck struct {
-	Connected      bool              `json:"connected"`
-	Version        string            `json:"version"`
-	Architecture   []string          `json:"architectures"`
-	StorageClasses []string          `json:"storage_classes"`
-	Namespaces     []string          `json:"namespaces"`
-	Permissions    []PermissionCheck `json:"permissions"`
-	Warnings       []string          `json:"warnings"`
+	Connected             bool                        `json:"connected"`
+	Version               string                      `json:"version"`
+	Architecture          []string                    `json:"architectures"`
+	StorageClasses        []string                    `json:"storage_classes"`
+	Namespaces            []string                    `json:"namespaces"`
+	Permissions           []PermissionCheck           `json:"permissions"`
+	ApplicationPreflights []ApplicationPreflightCheck `json:"application_preflights"`
+	Warnings              []string                    `json:"warnings"`
+}
+
+type ApplicationPreflightCheck struct {
+	Application     string           `json:"application"`
+	Name            string           `json:"name"`
+	Category        string           `json:"category"`
+	Namespace       string           `json:"namespace"`
+	Success         bool             `json:"success"`
+	ResourceCount   int              `json:"resource_count"`
+	CheckedResource int              `json:"checked_resource_count"`
+	Error           string           `json:"error,omitempty"`
+	Resources       []ResourceResult `json:"resources,omitempty"`
 }
 
 type PermissionCheck struct {

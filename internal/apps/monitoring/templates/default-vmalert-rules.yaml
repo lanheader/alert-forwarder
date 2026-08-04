@@ -555,3 +555,6 @@ groups:
 #    category=node|kubernetes|middleware|microservice
 #    middleware_type=rabbitmq|redis|zookeeper|nacos|apollo|nginx|xxljob
 #    service_type=microservice
+# 5. JVM / HTTP / SQL 等聚合规则必须保留路由与服务标签：
+#    sum by(namespace, app, pod, instance, job, category, workload_type, application) (...)
+#    histogram_quantile 规则还需要额外保留 le，禁止只按 instance, job 聚合。

@@ -618,6 +618,15 @@ func resolveApplicationParameterNode(node *yaml.Node, app ApplicationSpec, param
 					node.Value = resolved
 					node.Tag = "!!bool"
 					node.Style = 0
+				case "bool-string", "boolean-string":
+					resolved = trimWrappingQuotes(resolved)
+					if resolved != "true" && resolved != "false" {
+						*resolveErr = fmt.Errorf("应用 %s 的参数 %q 需要 true 或 false", app.Name, parameter.Label)
+						return
+					}
+					node.Value = resolved
+					node.Tag = "!!str"
+					node.Style = yaml.DoubleQuotedStyle
 				default:
 					node.Tag = "!!str"
 				}

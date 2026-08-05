@@ -27,6 +27,11 @@ func TestPreflightBuiltInApplicationsContinuesAfterApplicationFailure(t *testing
 			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"nginx deployment rejected","reason":"Invalid","code":422}`))
 			return
 		}
+		if strings.Contains(r.URL.Path, "/statefulsets/loki") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","message":"loki statefulset rejected","reason":"Invalid","code":422}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
@@ -58,6 +63,28 @@ func TestPreflightBuiltInApplicationsContinuesAfterApplicationFailure(t *testing
 	zookeeper := byApplication["zookeeper"]
 	if !zookeeper.Success || zookeeper.ResourceCount == 0 || zookeeper.CheckedResource != zookeeper.ResourceCount {
 		t.Fatalf("expected zookeeper preflight success, got %#v", zookeeper)
+	}
+
+	monitoringConfig := NormalizeConfig(config)
+	monitoringConfig.Stack.MonitoringComponents = map[string]ApplicationSpec{
+		"grafana": monitoringConfig.Stack.MonitoringComponents["grafana"],
+		"loki":    monitoringConfig.Stack.MonitoringComponents["loki"],
+	}
+	checks = preflightMonitoringComponents(context.Background(), client, monitoringConfig)
+	if len(checks) != 2 {
+		t.Fatalf("expected two monitoring component checks, got %#v", checks)
+	}
+	byComponent := make(map[string]ApplicationPreflightCheck, len(checks))
+	for _, check := range checks {
+		byComponent[check.Application] = check
+	}
+	grafana := byComponent["grafana"]
+	if !grafana.Success || grafana.ResourceCount == 0 || grafana.CheckedResource != grafana.ResourceCount {
+		t.Fatalf("expected grafana preflight success, got %#v", grafana)
+	}
+	loki := byComponent["loki"]
+	if loki.Success || !strings.Contains(loki.Error, "loki statefulset rejected") || loki.CheckedResource == 0 {
+		t.Fatalf("expected loki preflight failure with resource details, got %#v", loki)
 	}
 }
 

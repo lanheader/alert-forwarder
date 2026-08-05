@@ -159,6 +159,7 @@ func syncMonitoringComponentFromStack(key string, component ApplicationSpec, sta
 		component = setMonitoringComponentParameterDefault(component, "password_secret_name", strings.TrimSpace(stack.RedisExporter.PasswordSecretName))
 		component = setMonitoringComponentParameterDefault(component, "password_secret_key", strings.TrimSpace(stack.RedisExporter.PasswordSecretKey))
 		component = setMonitoringComponentParameterDefault(component, "skip_latency_histogram", boolString(stack.RedisExporter.SkipLatencyHistogram))
+		component = setMonitoringComponentParameterType(component, "skip_latency_histogram", "bool-string")
 	}
 	return applyApplicationValueDefaults(component)
 }
@@ -178,6 +179,17 @@ func setMonitoringComponentParameterDefault(component ApplicationSpec, key, valu
 			continue
 		}
 		component.Parameters[index].Default = value
+		break
+	}
+	return component
+}
+
+func setMonitoringComponentParameterType(component ApplicationSpec, key, parameterType string) ApplicationSpec {
+	for index := range component.Parameters {
+		if strings.TrimSpace(component.Parameters[index].Key) != key {
+			continue
+		}
+		component.Parameters[index].Type = parameterType
 		break
 	}
 	return component
@@ -330,7 +342,7 @@ func buildMonitoringComponentParameters(def monitoringComponentDefinition, stack
 			parameterWithDefault("address", "Redis 地址", "text", "例如 redis://redis:6379。", strings.TrimSpace(stack.RedisExporter.Address), true),
 			parameterWithDefault("password_secret_name", "密码 Secret 名称", "text", "留空表示不设置密码 Secret。", strings.TrimSpace(stack.RedisExporter.PasswordSecretName), false),
 			parameterWithDefault("password_secret_key", "密码 Secret 键", "text", "Redis 密码所在的 Secret 键。", strings.TrimSpace(stack.RedisExporter.PasswordSecretKey), true),
-			parameterWithDefault("skip_latency_histogram", "跳过延迟直方图", "bool", "是否关闭 Redis 延迟直方图采集。", boolString(stack.RedisExporter.SkipLatencyHistogram), true),
+			parameterWithDefault("skip_latency_histogram", "跳过延迟直方图", "bool-string", "是否关闭 Redis 延迟直方图采集。", boolString(stack.RedisExporter.SkipLatencyHistogram), true),
 		)
 	}
 	return parameters

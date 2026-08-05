@@ -128,6 +128,57 @@
             </el-table>
           </div>
         </el-collapse-item>
+
+        <el-collapse-item name="monitoring">
+          <template #title>
+            <div class="marketplace-preflight-collapse__title">
+              <strong>监控套件安装预检</strong>
+              <el-tag size="small" :type="failedMonitoringPreflightCount ? 'danger' : 'success'">
+                {{ failedMonitoringPreflightCount ? `${failedMonitoringPreflightCount} 个组件失败` : `${monitoringPreflightChecks.length} 个组件通过` }}
+              </el-tag>
+            </div>
+          </template>
+          <div class="marketplace-preflight-table">
+            <el-table :data="monitoringPreflightChecks" row-key="application" border empty-text="没有可预检的监控组件">
+              <el-table-column type="expand" width="48">
+                <template #default="{ row }">
+                  <div class="marketplace-preflight-resources">
+                    <el-table :data="row.resources || []" size="small" border empty-text="未执行到具体 Kubernetes 资源">
+                      <el-table-column prop="kind" label="类型" width="160" />
+                      <el-table-column label="资源" min-width="260">
+                        <template #default="{ row: resource }">
+                          {{ resource.namespace ? `${resource.namespace}/` : '' }}{{ resource.name }}
+                        </template>
+                      </el-table-column>
+                      <el-table-column label="结果" width="110">
+                        <template #default="{ row: resource }">
+                          <el-tag size="small" :type="resource.success ? 'success' : 'danger'">{{ resource.success ? '通过' : '失败' }}</el-tag>
+                        </template>
+                      </el-table-column>
+                      <el-table-column prop="message" label="说明" min-width="360" show-overflow-tooltip />
+                    </el-table>
+                  </div>
+                </template>
+              </el-table-column>
+              <el-table-column prop="name" label="组件" min-width="170" />
+              <el-table-column prop="category" label="分类" min-width="130" />
+              <el-table-column prop="namespace" label="目标命名空间" min-width="170" />
+              <el-table-column label="资源进度" width="110">
+                <template #default="{ row }">{{ row.checked_resource_count || 0 }}/{{ row.resource_count || 0 }}</template>
+              </el-table-column>
+              <el-table-column label="结果" width="110">
+                <template #default="{ row }">
+                  <el-tag :type="row.success ? 'success' : 'danger'">{{ row.success ? '通过' : '失败' }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="错误" min-width="360">
+                <template #default="{ row }">
+                  <span :class="['marketplace-preflight-error', { 'is-empty': !row.error }]">{{ row.error || '-' }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </el-collapse-item>
       </el-collapse>
     </SectionCard>
 
@@ -721,6 +772,7 @@
                   <el-option label="数字" value="number" />
                   <el-option label="密码" value="password" />
                   <el-option label="布尔" value="bool" />
+                  <el-option label="布尔（字符串）" value="bool-string" />
                 </el-select>
               </template>
             </el-table-column>
@@ -1203,10 +1255,11 @@ const clusterCheckState = computed(() => {
   }
   const denied = (preflightResult.value.permissions || []).filter((item) => !item.allowed).length
   const failedApplications = (preflightResult.value.application_preflights || []).filter((item) => !item.success).length
+  const failedMonitoring = (preflightResult.value.monitoring_preflights || []).filter((item) => !item.success).length
   if (!preflightResult.value.connected) {
     return { text: '连接失败', type: 'danger' }
   }
-  if (denied > 0 || failedApplications > 0 || (preflightResult.value.warnings || []).length > 0) {
+  if (denied > 0 || failedApplications > 0 || failedMonitoring > 0 || (preflightResult.value.warnings || []).length > 0) {
     return { text: '需要处理', type: 'warning' }
   }
   return { text: '检查通过', type: 'success' }
@@ -1214,6 +1267,8 @@ const clusterCheckState = computed(() => {
 
 const applicationPreflightChecks = computed(() => preflightResult.value?.application_preflights || [])
 const failedApplicationPreflightCount = computed(() => applicationPreflightChecks.value.filter((item) => !item.success).length)
+const monitoringPreflightChecks = computed(() => preflightResult.value?.monitoring_preflights || [])
+const failedMonitoringPreflightCount = computed(() => monitoringPreflightChecks.value.filter((item) => !item.success).length)
 const deniedPermissionCount = computed(() => (preflightResult.value?.permissions || []).filter((item) => !item.allowed).length)
 
 const statusText = computed(() => {
@@ -1362,13 +1417,14 @@ async function preflight() {
       namespace: form.value.stack.namespace,
       config: form.value
     })
-    preflightSections.value = ['cluster', 'applications']
+    preflightSections.value = ['cluster', 'monitoring', 'applications']
     storageClasses.value = preflightResult.value.storage_classes || []
     namespaceOptions.value = Array.from(new Set([...namespaceOptions.value, ...(preflightResult.value.namespaces || [])])).sort((left, right) => left.localeCompare(right, 'zh-CN'))
     const denied = (preflightResult.value.permissions || []).filter((item) => !item.allowed)
+    const failedMonitoring = (preflightResult.value.monitoring_preflights || []).filter((item) => !item.success)
     const failedApplications = (preflightResult.value.application_preflights || []).filter((item) => !item.success)
-    if (denied.length || failedApplications.length) {
-      ElMessage.warning(`检查完成：缺少 ${denied.length} 项权限，${failedApplications.length} 个中间件预检失败`)
+    if (denied.length || failedMonitoring.length || failedApplications.length) {
+      ElMessage.warning(`检查完成：缺少 ${denied.length} 项权限，${failedMonitoring.length} 个监控组件失败，${failedApplications.length} 个中间件失败`)
     } else {
       ElMessage.success('集群连接和安装权限检查通过')
     }

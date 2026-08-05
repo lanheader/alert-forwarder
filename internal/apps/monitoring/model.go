@@ -353,6 +353,7 @@ type ClusterCheck struct {
 	Namespaces            []string                    `json:"namespaces"`
 	Permissions           []PermissionCheck           `json:"permissions"`
 	ApplicationPreflights []ApplicationPreflightCheck `json:"application_preflights"`
+	MonitoringPreflights  []ApplicationPreflightCheck `json:"monitoring_preflights"`
 	Warnings              []string                    `json:"warnings"`
 }
 

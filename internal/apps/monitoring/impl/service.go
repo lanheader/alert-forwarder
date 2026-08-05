@@ -458,6 +458,7 @@ func (c *Controller) Preflight(ctx context.Context, access KubernetesAccess, nam
 		return ClusterCheck{}, err
 	}
 	check.ApplicationPreflights = preflightBuiltInApplications(ctx, client, config)
+	check.MonitoringPreflights = preflightMonitoringComponents(ctx, client, config)
 	return check, nil
 }
 
@@ -469,17 +470,54 @@ func preflightBuiltInApplications(ctx context.Context, client *KubernetesClient,
 	}
 	sort.Strings(keys)
 
-	checks := make([]ApplicationPreflightCheck, 0, len(keys))
+	candidates := make([]installPreflightCandidate, 0, len(keys))
 	for _, key := range keys {
 		application := applications[key]
+		candidates = append(candidates, installPreflightCandidate{
+			Key: key, Name: application.Name, Category: application.Category,
+			Selection: InstallSelection{Applications: []string{key}},
+		})
+	}
+	return preflightInstallCandidates(ctx, client, config, candidates)
+}
+
+func preflightMonitoringComponents(ctx context.Context, client *KubernetesClient, config Config) []ApplicationPreflightCheck {
+	keys := make([]string, 0, len(config.Stack.MonitoringComponents))
+	for key := range config.Stack.MonitoringComponents {
+		if IsApplicationManifestKey(key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	candidates := make([]installPreflightCandidate, 0, len(keys))
+	for _, key := range keys {
+		component := config.Stack.MonitoringComponents[key]
+		candidates = append(candidates, installPreflightCandidate{
+			Key: key, Name: component.Name, Category: component.Category,
+			Selection: InstallSelection{Modules: []string{key}},
+		})
+	}
+	return preflightInstallCandidates(ctx, client, config, candidates)
+}
+
+type installPreflightCandidate struct {
+	Key       string
+	Name      string
+	Category  string
+	Selection InstallSelection
+}
+
+func preflightInstallCandidates(ctx context.Context, client *KubernetesClient, config Config, candidates []installPreflightCandidate) []ApplicationPreflightCheck {
+	checks := make([]ApplicationPreflightCheck, 0, len(candidates))
+	for _, candidate := range candidates {
 		check := ApplicationPreflightCheck{
-			Application: key,
-			Name:        firstNonEmpty(strings.TrimSpace(application.Name), key),
-			Category:    strings.TrimSpace(application.Category),
+			Application: candidate.Key,
+			Name:        firstNonEmpty(strings.TrimSpace(candidate.Name), candidate.Key),
+			Category:    strings.TrimSpace(candidate.Category),
 			Namespace:   config.Stack.Namespace,
 			Resources:   []ResourceResult{},
 		}
-		manifest, err := RenderSelectedManifest(config, InstallSelection{Applications: []string{key}})
+		manifest, err := RenderSelectedManifest(config, candidate.Selection)
 		if err != nil {
 			check.Error = err.Error()
 			checks = append(checks, check)

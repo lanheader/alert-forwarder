@@ -299,7 +299,7 @@ spec:
 		"namespace: logging",
 		"image: docker.e6gpshk.com:8443/e6yun-common/redis_exporter:v1.77.0",
 		`value: redis://redis.logging:6379`,
-		`value: true`,
+		`value: "true"`,
 		"name: redis-auth",
 		"key: password",
 	} {

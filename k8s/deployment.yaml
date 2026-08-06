@@ -17,46 +17,45 @@ spec:
       labels:
         app: alert-forwarder
     spec:
-      serviceAccountName: alert-forwarder-inspector
+      serviceAccountName: default
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
-        - name: init-nginx-data
-          image: docker-inter.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080502
+        - name: init-data
+          image: docker-inter.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080601
           imagePullPolicy: IfNotPresent
-          command:
-            - /bin/sh
-            - -c
+          command: ["/bin/sh", "-c"]
           args:
-            - mkdir -p /data/nginx/logs /data/nginx/tmp/client /data/nginx/tmp/proxy /data/nginx/tmp/fastcgi /data/nginx/tmp/uwsgi /data/nginx/tmp/scgi && chown -R 10001:10001 /data/nginx
+            - mkdir -p /data/nginx/logs /data/nginx/tmp/client /data/nginx/tmp/proxy /data/nginx/tmp/fastcgi /data/nginx/tmp/uwsgi /data/nginx/tmp/scgi && chown -R 10001:10001 /data
           securityContext:
-            runAsNonRoot: false
-            runAsUser: 0
-            runAsGroup: 0
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: false
+            runAsGroup: 0
+            runAsNonRoot: false
+            runAsUser: 0
           volumeMounts:
             - name: data
               mountPath: /data
       containers:
         - name: alert-forwarder
-          image: docker-inter.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080502
+          image: docker-inter.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080601
           imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              secret_file=/data/.alert-forwarder-session-secret
+              if [ ! -s "${secret_file}" ]; then
+                umask 077
+                dd if=/dev/urandom bs=48 count=1 2>/dev/null | base64 > "${secret_file}"
+              fi
+              export WEB_SESSION_SECRET="$(cat "${secret_file}")"
+              exec /app/start.sh
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
-          envFrom:
-            - secretRef:
-                name: alert-forwarder-secret
-          volumeMounts:
-            - name: config
-              mountPath: /app/config.yaml
-              subPath: config.yaml
-              readOnly: true
-            - name: data
-              mountPath: /data
           livenessProbe:
             httpGet:
               path: /healthz
@@ -81,18 +80,16 @@ spec:
               cpu: 500m
               memory: 512Mi
           securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-            runAsGroup: 10001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsNonRoot: true
+            runAsUser: 10001
+          volumeMounts:
+            - name: data
+              mountPath: /data
       volumes:
-        - name: config
-          configMap:
-            name: alert-forwarder-config
-            items:
-              - key: config.yaml
-                path: config.yaml
         - name: data
-          persistentVolumeClaim:
-            claimName: alert-forwarder-data
+          hostPath:
+            path: /var/lib/alert-forwarder
+            type: DirectoryOrCreate

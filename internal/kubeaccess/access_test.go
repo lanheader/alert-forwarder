@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-func TestNormalizeModeKeepsLegacyBehavior(t *testing.T) {
+func TestNormalizeModeMigratesLegacyModesToConfigured(t *testing.T) {
 	tests := []struct {
 		mode string
 		url  string
 		want string
 	}{
-		{want: ModeInCluster},
+		{want: ModeConfigured},
 		{url: "https://kubernetes.example.com", want: ModeConfigured},
-		{mode: ModeInCluster, url: "https://ignored.example.com", want: ModeInCluster},
+		{mode: ModeInCluster, url: "https://kubernetes.example.com", want: ModeConfigured},
 		{mode: ModeConfigured, want: ModeConfigured},
 	}
 	for _, test := range tests {
@@ -42,7 +42,18 @@ func TestResolveConfiguredConnection(t *testing.T) {
 
 func TestResolveConfiguredConnectionRequiresURL(t *testing.T) {
 	_, err := Resolve(Settings{ConnectionMode: ModeConfigured})
-	if err == nil || !strings.Contains(err.Error(), "地址不能为空") {
+	if err == nil || !strings.Contains(err.Error(), "基础设置") {
 		t.Fatalf("expected configured URL error, got %v", err)
+	}
+}
+
+func TestLoadCAAcceptsInlinePEM(t *testing.T) {
+	want := "-----BEGIN CERTIFICATE-----\nexample\n-----END CERTIFICATE-----"
+	got, err := LoadCA(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("unexpected inline CA: %q", string(got))
 	}
 }

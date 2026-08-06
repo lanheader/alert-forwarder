@@ -283,9 +283,6 @@ func validateInspectConfig(inspect InspectConfig) error {
 	if err := kubeaccess.ValidateMode(kubernetesMode); err != nil {
 		return fmt.Errorf("inspect.kubernetes.connection_mode: %w", err)
 	}
-	if kubernetesMode == kubeaccess.ModeConfigured && strings.TrimSpace(inspect.Kubernetes.URL) == "" {
-		return fmt.Errorf("inspect.kubernetes.url is required when connection_mode is %q", kubeaccess.ModeConfigured)
-	}
 	if err := validateDuration("inspect.loki.timeout", inspect.Loki.Timeout); err != nil {
 		return err
 	}

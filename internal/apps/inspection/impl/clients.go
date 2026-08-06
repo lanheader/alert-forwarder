@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -353,13 +352,13 @@ func (c *Collector) newHTTPClient(timeoutRaw string, insecureSkipVerify bool, ca
 		InsecureSkipVerify: insecureSkipVerify, //nolint:gosec // 用户显式配置时允许
 	}
 	if strings.TrimSpace(caFile) != "" {
-		pemData, err := os.ReadFile(strings.TrimSpace(caFile))
+		pemData, err := kubeaccess.LoadCA(caFile)
 		if err != nil {
-			return nil, fmt.Errorf("read ca_file %s: %w", caFile, err)
+			return nil, err
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pemData) {
-			return nil, fmt.Errorf("append ca_file %s failed", caFile)
+			return nil, fmt.Errorf("CA 证书不包含有效 PEM 内容")
 		}
 		tlsConfig.RootCAs = pool
 	}

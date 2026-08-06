@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,19 +39,18 @@ func NewKubernetesClient(access KubernetesAccess) (*KubernetesClient, error) {
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: resolved.InsecureSkipVerify} //nolint:gosec
 	if !resolved.InsecureSkipVerify && strings.TrimSpace(resolved.CAFile) != "" {
-		caFile := resolved.CAFile
-		if raw, err := os.ReadFile(caFile); err == nil {
-			pool, err := x509.SystemCertPool()
-			if err != nil || pool == nil {
-				pool = x509.NewCertPool()
-			}
-			if !pool.AppendCertsFromPEM(raw) {
-				return nil, fmt.Errorf("Kubernetes CA 文件不包含有效证书: %s", caFile)
-			}
-			tlsConfig.RootCAs = pool
-		} else {
-			return nil, fmt.Errorf("读取 Kubernetes CA 文件失败: %w", err)
+		raw, err := kubeaccess.LoadCA(resolved.CAFile)
+		if err != nil {
+			return nil, err
 		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(raw) {
+			return nil, fmt.Errorf("Kubernetes CA 证书不包含有效 PEM 内容")
+		}
+		tlsConfig.RootCAs = pool
 	}
 
 	timeout := 15 * time.Second

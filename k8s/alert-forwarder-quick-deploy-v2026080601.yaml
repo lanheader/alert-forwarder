@@ -1,0 +1,122 @@
+# Alert Forwarder 快速部署清单
+# 更新日期：2026-08-06
+# 已验证镜像：docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080601
+#
+# kubectl create namespace logging
+# kubectl apply -f k8s/alert-forwarder-quick-deploy-v2026080601.yaml
+# kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
+#
+# 只创建 Deployment 和 Service。Kubernetes 连接统一在基础设置中填写。
+# /data 默认使用节点目录 /var/lib/alert-forwarder；跨节点持久化可改为预先存在的 PVC。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-forwarder
+  namespace: logging
+  labels:
+    app: alert-forwarder
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: alert-forwarder
+  template:
+    metadata:
+      labels:
+        app: alert-forwarder
+    spec:
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: init-data
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080601
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - mkdir -p /data/nginx/logs /data/nginx/tmp/client /data/nginx/tmp/proxy /data/nginx/tmp/fastcgi /data/nginx/tmp/uwsgi /data/nginx/tmp/scgi && chown -R 10001:10001 /data
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            runAsGroup: 0
+            runAsNonRoot: false
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: alert-forwarder
+          image: docker.e6gpshk.com:8443/e6yun-common/alert-forwarder:v2026080601
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              secret_file=/data/.alert-forwarder-session-secret
+              if [ ! -s "${secret_file}" ]; then
+                umask 077
+                dd if=/dev/urandom bs=48 count=1 2>/dev/null | base64 > "${secret_file}"
+              fi
+              export WEB_SESSION_SECRET="$(cat "${secret_file}")"
+              exec /app/start.sh
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsNonRoot: true
+            runAsUser: 10001
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          hostPath:
+            path: /var/lib/alert-forwarder
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-forwarder
+  namespace: logging
+  labels:
+    app: alert-forwarder
+spec:
+  type: NodePort
+  selector:
+    app: alert-forwarder
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

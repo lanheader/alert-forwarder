@@ -1,7 +1,6 @@
 package api
 
 import (
-	"strings"
 	"testing"
 
 	"alert-forwarder/internal/kubeaccess"
@@ -20,7 +19,7 @@ func TestNewRuntimeProfileFallsBackToBuiltInTemplates(t *testing.T) {
 	}
 }
 
-func TestApplyAPISettingsUpdateControlsKubernetesConnectionMode(t *testing.T) {
+func TestApplyAPISettingsUpdateAlwaysUsesConfiguredKubernetesConnection(t *testing.T) {
 	current := runtimecfg.DefaultRuntimeSettings(nil)
 	settings, err := applyAPISettingsUpdate(current, apiSettingsUpdateRequest{
 		DefaultWindowHours: 168,
@@ -38,11 +37,14 @@ func TestApplyAPISettingsUpdateControlsKubernetesConnectionMode(t *testing.T) {
 		t.Fatalf("unexpected Kubernetes settings: %#v", settings.Inspect.Kubernetes)
 	}
 
-	_, err = applyAPISettingsUpdate(current, apiSettingsUpdateRequest{
+	settings, err = applyAPISettingsUpdate(current, apiSettingsUpdateRequest{
 		DefaultWindowHours: 168,
-		Kubernetes:         apiInspectEndpointRequest{ConnectionMode: kubeaccess.ModeConfigured},
+		Kubernetes:         apiInspectEndpointRequest{ConnectionMode: kubeaccess.ModeInCluster},
 	})
-	if err == nil || !strings.Contains(err.Error(), "地址不能为空") {
-		t.Fatalf("expected configured Kubernetes URL validation error, got %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Inspect.Kubernetes.ConnectionMode != kubeaccess.ModeConfigured {
+		t.Fatalf("legacy mode should be normalized to configured: %#v", settings.Inspect.Kubernetes)
 	}
 }

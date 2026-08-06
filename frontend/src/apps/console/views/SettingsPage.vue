@@ -53,38 +53,52 @@
 
           <el-tab-pane label="Kubernetes" name="kubernetes">
             <div class="form-section">
-              <el-form-item label="集群连接方式" class="full-width">
-                <el-radio-group v-model="form.kubernetes.connectionMode">
-                  <el-radio-button value="in_cluster">Alert Forwarder 当前集群</el-radio-button>
-                  <el-radio-button value="configured">基础设置中的 Kubernetes 连接</el-radio-button>
-                </el-radio-group>
-                <div class="help-text">
-                  此设置统一控制应用安装/卸载、监控配置下发、集群预检、命名空间读取和巡检报告的数据来源。
-                </div>
-              </el-form-item>
               <el-alert
-                v-if="form.kubernetes.connectionMode === 'in_cluster'"
-                title="当前使用 Alert Forwarder Pod 所在集群"
-                description="系统将使用当前 Pod 的 ServiceAccount、集群内 API 地址和 CA，下面保存的外部连接参数不会参与请求。"
-                type="info"
+                title="所有 Kubernetes 操作统一使用基础设置连接"
+                description="应用安装/卸载、监控套件、集群预检、命名空间读取和巡检报告都使用下方 API 地址、Token 和 CA；系统不会读取 Alert Forwarder Pod 的 ServiceAccount，也不会回退当前集群。"
+                type="warning"
                 show-icon
                 :closable="false"
               />
-              <template v-else>
-                <el-alert
-                  title="所有 Kubernetes 操作将切换到下方配置的集群"
-                  description="请确保 Token 具备应用部署、监控组件管理和巡检所需权限；连接失败时不会回退当前集群。"
-                  type="warning"
-                  show-icon
-                  :closable="false"
-                />
-                <EndpointForm v-model="form.kubernetes" />
-              </template>
+              <EndpointForm
+                v-model="form.kubernetes"
+                ca-label="CA 证书或文件路径"
+                ca-placeholder="可直接粘贴 -----BEGIN CERTIFICATE----- 开头的 PEM，也可填写容器内文件路径"
+                ca-multiline
+              />
             </div>
             <div class="inline-form__actions">
-              <el-button :loading="testing.kubernetes" @click="testConnection('kubernetes')">
-                {{ form.kubernetes.connectionMode === 'in_cluster' ? '测试当前集群连接' : '测试基础设置连接' }}
-              </el-button>
+              <el-button :loading="testing.kubernetes" @click="testConnection('kubernetes')">测试 Kubernetes 连接</el-button>
+            </div>
+
+            <div class="kubernetes-account-example">
+              <div class="kubernetes-account-example__header">
+                <div>
+                  <h3>创建远程管理账号与 Token</h3>
+                  <p>在目标集群由管理员执行。示例绑定 cluster-admin，以满足监控套件及 RBAC 安装需求，请仅用于受控运维环境。</p>
+                </div>
+                <div class="inline-form__actions">
+                  <el-button size="small" @click="copyText(kubernetesAccountYAML, '账号 YAML')">复制 YAML</el-button>
+                  <el-button size="small" @click="copyText(kubernetesTokenCommands, '获取命令')">复制获取命令</el-button>
+                </div>
+              </div>
+              <CodeEditorField
+                :model-value="kubernetesAccountYAML"
+                language="yaml"
+                readonly
+                min-height="300px"
+                max-height="520px"
+              />
+              <div class="kubernetes-account-example__commands">
+                <strong>应用 YAML 后获取连接信息</strong>
+                <CodeEditorField
+                  :model-value="kubernetesTokenCommands"
+                  language="text"
+                  readonly
+                  min-height="150px"
+                  max-height="260px"
+                />
+              </div>
             </div>
           </el-tab-pane>
 
@@ -121,6 +135,7 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { apiGet, apiPost } from '../../../api/client'
+import CodeEditorField from '../../../components/CodeEditorField.vue'
 import SectionCard from '../../../components/SectionCard.vue'
 import EndpointForm from '../../../components/EndpointSettingsForm.vue'
 
@@ -160,7 +175,7 @@ const form = reactive({
     caFile: ''
   },
   kubernetes: {
-    connectionMode: 'in_cluster',
+    connectionMode: 'configured',
     url: '',
     timeout: '5s',
     bearerToken: '',
@@ -170,6 +185,45 @@ const form = reactive({
 })
 
 const validTabs = new Set(['general', 'prometheus', 'loki', 'kubernetes', 'filters'])
+
+const kubernetesAccountYAML = `apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alert-forwarder-remote
+  namespace: kube-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alert-forwarder-remote-token
+  namespace: kube-system
+  annotations:
+    kubernetes.io/service-account.name: alert-forwarder-remote
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-remote-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: alert-forwarder-remote
+    namespace: kube-system
+`
+
+const kubernetesTokenCommands = `# Kubernetes API 地址
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo
+
+# Bearer Token
+kubectl -n kube-system get secret alert-forwarder-remote-token -o jsonpath='{.data.token}' | base64 -d; echo
+
+# CA 证书 PEM，可直接粘贴到基础设置
+kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d; echo
+`
 
 function splitLines(value) {
   return String(value || '')
@@ -213,7 +267,7 @@ function buildPayload() {
       ca_file: form.loki.caFile
     },
     kubernetes: {
-      connection_mode: form.kubernetes.connectionMode,
+      connection_mode: 'configured',
       url: form.kubernetes.url,
       timeout: form.kubernetes.timeout,
       bearer_token: form.kubernetes.bearerToken,
@@ -252,7 +306,7 @@ async function loadSettingsData() {
     CAFile: payload.LokiCAFile
   })
   mapEndpoint('kubernetes', {
-    ConnectionMode: payload.KubernetesConnectionMode || 'in_cluster',
+    ConnectionMode: 'configured',
     URL: payload.KubernetesURL,
     Timeout: payload.KubernetesTimeout,
     BearerToken: payload.KubernetesBearerToken,
@@ -302,6 +356,38 @@ async function testConnection(target) {
   }
 }
 
+async function copyText(value, label) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+    } else {
+      fallbackCopyText(value)
+    }
+    ElMessage.success(`${label}已复制`)
+  } catch {
+    try {
+      fallbackCopyText(value)
+      ElMessage.success(`${label}已复制`)
+    } catch {
+      ElMessage.error(`${label}复制失败，请在编辑器中手动选择复制`)
+    }
+  }
+}
+
+function fallbackCopyText(value) {
+  const textarea = document.createElement('textarea')
+  textarea.value = value
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  const copied = document.execCommand('copy')
+  textarea.remove()
+  if (!copied) {
+    throw new Error('copy command failed')
+  }
+}
+
 function handleTabChange(name) {
   const tab = String(name || 'general')
   if (!validTabs.has(tab)) {
@@ -327,3 +413,44 @@ watch(
 
 onMounted(loadData)
 </script>
+
+<style scoped>
+.kubernetes-account-example {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--console-line);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f8fbff 0%, #f5f8f2 100%);
+}
+
+.kubernetes-account-example__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.kubernetes-account-example__header h3,
+.kubernetes-account-example__header p {
+  margin: 0;
+}
+
+.kubernetes-account-example__header p {
+  margin-top: 6px;
+  color: var(--console-muted);
+  line-height: 1.65;
+}
+
+.kubernetes-account-example__commands {
+  display: grid;
+  gap: 10px;
+}
+
+@media (max-width: 760px) {
+  .kubernetes-account-example__header {
+    flex-direction: column;
+  }
+}
+</style>

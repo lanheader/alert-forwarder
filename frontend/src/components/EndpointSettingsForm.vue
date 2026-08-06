@@ -6,8 +6,13 @@
     <el-form-item label="超时时间">
       <el-input v-model="state.timeout" placeholder="5s" />
     </el-form-item>
-    <el-form-item label="CA 文件路径">
-      <el-input v-model="state.caFile" placeholder="/path/to/ca.crt" />
+    <el-form-item :label="caLabel" :class="{ 'full-width': caMultiline }">
+      <el-input
+        v-model="state.caFile"
+        :type="caMultiline ? 'textarea' : 'text'"
+        :rows="caMultiline ? 7 : undefined"
+        :placeholder="caPlaceholder"
+      />
     </el-form-item>
     <el-form-item label="Bearer Token" class="full-width">
       <el-input
@@ -30,6 +35,18 @@ const props = defineProps({
   modelValue: {
     type: Object,
     required: true
+  },
+  caLabel: {
+    type: String,
+    default: 'CA 文件路径'
+  },
+  caPlaceholder: {
+    type: String,
+    default: '/path/to/ca.crt'
+  },
+  caMultiline: {
+    type: Boolean,
+    default: false
   }
 })
 

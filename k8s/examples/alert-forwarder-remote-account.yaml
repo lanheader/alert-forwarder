@@ -1,0 +1,29 @@
+# 在 Alert Forwarder 需要管理的目标集群执行。
+# 该账号绑定 cluster-admin，可安装监控套件及其 RBAC，仅用于受控运维环境。
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alert-forwarder-remote
+  namespace: kube-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alert-forwarder-remote-token
+  namespace: kube-system
+  annotations:
+    kubernetes.io/service-account.name: alert-forwarder-remote
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alert-forwarder-remote-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: alert-forwarder-remote
+    namespace: kube-system

@@ -8,11 +8,9 @@ import (
 )
 
 const (
+	// ModeInCluster 仅用于兼容历史配置，运行时统一迁移为 configured。
 	ModeInCluster  = "in_cluster"
 	ModeConfigured = "configured"
-
-	serviceAccountTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	serviceAccountCAFile    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 )
 
 type Settings struct {
@@ -35,15 +33,8 @@ type Resolved struct {
 
 func NormalizeMode(mode, configuredURL string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case ModeInCluster:
-		return ModeInCluster
-	case ModeConfigured:
+	case "", ModeInCluster, ModeConfigured:
 		return ModeConfigured
-	case "":
-		if strings.TrimSpace(configuredURL) != "" {
-			return ModeConfigured
-		}
-		return ModeInCluster
 	default:
 		return strings.ToLower(strings.TrimSpace(mode))
 	}
@@ -51,7 +42,7 @@ func NormalizeMode(mode, configuredURL string) string {
 
 func ValidateMode(mode string) error {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case ModeInCluster, ModeConfigured:
+	case ModeConfigured:
 		return nil
 	default:
 		return fmt.Errorf("不支持的 Kubernetes 连接模式 %q", mode)
@@ -64,45 +55,40 @@ func Resolve(settings Settings) (Resolved, error) {
 		return Resolved{}, err
 	}
 	resolved := Resolved{
-		ConnectionMode: mode,
+		ConnectionMode: ModeConfigured,
 		Timeout:        firstNonEmpty(settings.Timeout, "5s"),
 	}
-	if mode == ModeConfigured {
-		resolved.URL = strings.TrimRight(strings.TrimSpace(settings.URL), "/")
-		if resolved.URL == "" {
-			return Resolved{}, fmt.Errorf("使用基础设置中的 Kubernetes 连接时，Kubernetes API 地址不能为空")
-		}
-		if _, err := url.ParseRequestURI(resolved.URL); err != nil {
-			return Resolved{}, fmt.Errorf("Kubernetes API 地址无效: %w", err)
-		}
-		parsedURL, _ := url.Parse(resolved.URL)
-		if (parsedURL.Scheme != "https" && parsedURL.Scheme != "http") || strings.TrimSpace(parsedURL.Host) == "" {
-			return Resolved{}, fmt.Errorf("Kubernetes API 地址必须是完整的 http 或 https URL")
-		}
-		resolved.BearerToken = strings.TrimSpace(settings.BearerToken)
-		resolved.InsecureSkipVerify = settings.InsecureSkipVerify
-		resolved.CAFile = strings.TrimSpace(settings.CAFile)
-		return resolved, nil
+	resolved.URL = strings.TrimRight(strings.TrimSpace(settings.URL), "/")
+	if resolved.URL == "" {
+		return Resolved{}, fmt.Errorf("请先在基础设置中配置 Kubernetes API 地址")
 	}
-
-	host := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST"))
-	port := firstNonEmpty(os.Getenv("KUBERNETES_SERVICE_PORT_HTTPS"), os.Getenv("KUBERNETES_SERVICE_PORT"), "443")
-	if host == "" {
-		return Resolved{}, fmt.Errorf("Alert Forwarder 当前不在 Kubernetes 集群内，无法使用当前集群连接")
+	if _, err := url.ParseRequestURI(resolved.URL); err != nil {
+		return Resolved{}, fmt.Errorf("Kubernetes API 地址无效: %w", err)
 	}
-	tokenRaw, err := os.ReadFile(serviceAccountTokenFile)
-	if err != nil {
-		return Resolved{}, fmt.Errorf("读取当前集群 ServiceAccount Token 失败: %w", err)
+	parsedURL, _ := url.Parse(resolved.URL)
+	if (parsedURL.Scheme != "https" && parsedURL.Scheme != "http") || strings.TrimSpace(parsedURL.Host) == "" {
+		return Resolved{}, fmt.Errorf("Kubernetes API 地址必须是完整的 http 或 https URL")
 	}
-	if strings.TrimSpace(string(tokenRaw)) == "" {
-		return Resolved{}, fmt.Errorf("当前集群 ServiceAccount Token 为空")
-	}
-	resolved.URL = "https://" + host + ":" + port
-	resolved.BearerToken = strings.TrimSpace(string(tokenRaw))
-	if _, err := os.Stat(serviceAccountCAFile); err == nil {
-		resolved.CAFile = serviceAccountCAFile
-	}
+	resolved.BearerToken = strings.TrimSpace(settings.BearerToken)
+	resolved.InsecureSkipVerify = settings.InsecureSkipVerify
+	resolved.CAFile = strings.TrimSpace(settings.CAFile)
 	return resolved, nil
+}
+
+// LoadCA 支持文件路径或直接粘贴的 PEM 证书，便于只通过基础设置连接外部集群。
+func LoadCA(value string) ([]byte, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	if strings.Contains(value, "-----BEGIN CERTIFICATE-----") {
+		return []byte(value), nil
+	}
+	raw, err := os.ReadFile(value)
+	if err != nil {
+		return nil, fmt.Errorf("读取 Kubernetes CA 证书失败: %w", err)
+	}
+	return raw, nil
 }
 
 func firstNonEmpty(values ...string) string {

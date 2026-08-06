@@ -80,10 +80,12 @@ storage:
 	}
 }
 
-func TestConfiguredKubernetesConnectionRequiresURL(t *testing.T) {
+func TestConfiguredKubernetesConnectionAllowsFirstRunWithoutURL(t *testing.T) {
 	_, err := loadConfigFromString(t, `
 server:
   listen: ":8080"
+web:
+  enabled: false
 storage:
   sqlite_path: ":memory:"
   retention_days_default: 15
@@ -92,8 +94,8 @@ inspect:
     connection_mode: configured
     timeout: 5s
 `)
-	if err == nil || !strings.Contains(err.Error(), "inspect.kubernetes.url is required") {
-		t.Fatalf("expected configured Kubernetes URL validation error, got %v", err)
+	if err != nil {
+		t.Fatalf("expected first-run config without Kubernetes URL to load, got %v", err)
 	}
 }
 

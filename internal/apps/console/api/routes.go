@@ -327,18 +327,12 @@ func applyAPISettingsUpdate(current runtimecfg.RuntimeSettings, req apiSettingsU
 		CAFile:             strings.TrimSpace(req.Loki.CAFile),
 	}
 	settings.Inspect.Kubernetes = runtimecfg.InspectEndpointSettings{
-		ConnectionMode:     kubeaccess.NormalizeMode(req.Kubernetes.ConnectionMode, req.Kubernetes.URL),
+		ConnectionMode:     kubeaccess.ModeConfigured,
 		URL:                strings.TrimSpace(req.Kubernetes.URL),
 		Timeout:            strings.TrimSpace(req.Kubernetes.Timeout),
 		BearerToken:        strings.TrimSpace(req.Kubernetes.BearerToken),
 		InsecureSkipVerify: req.Kubernetes.InsecureSkipVerify,
 		CAFile:             strings.TrimSpace(req.Kubernetes.CAFile),
-	}
-	if err := kubeaccess.ValidateMode(settings.Inspect.Kubernetes.ConnectionMode); err != nil {
-		return runtimecfg.RuntimeSettings{}, err
-	}
-	if settings.Inspect.Kubernetes.ConnectionMode == kubeaccess.ModeConfigured && settings.Inspect.Kubernetes.URL == "" {
-		return runtimecfg.RuntimeSettings{}, fmt.Errorf("使用基础设置中的 Kubernetes 连接时，Kubernetes API 地址不能为空")
 	}
 	settings.AlertFilters = runtimecfg.AlertFilterSettings{
 		Enabled:            req.AlertFilterEnabled,

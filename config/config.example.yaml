@@ -54,12 +54,13 @@ inspect:
     - "vsftpd"
     - "eureka"
   kubernetes:
-    # in_cluster: 使用 Alert Forwarder Pod 当前集群；configured: 使用下方连接参数。
-    connection_mode: "in_cluster"
+    # Kubernetes 连接统一在基础设置中维护；首次启动允许留空。
+    connection_mode: "configured"
     url: ""
     timeout: "5s"
     bearer_token: ""
     insecure_skip_verify: false
+    # 可填写容器内文件路径，也可直接填写 PEM 证书内容。
     ca_file: ""
   prometheus:
     url: "http://victoria-metrics.logging:8428"

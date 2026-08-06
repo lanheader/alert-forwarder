@@ -331,130 +331,82 @@ docker compose up --build
 
 ## Kubernetes
 
-Alert Forwarder 支持两种 Kubernetes 部署与连接方式：
+Alert Forwarder 只保留一种 Kubernetes 连接方式：所有应用安装、监控套件管理、集群预检、命名空间读取和巡检均使用“基础设置 / Kubernetes”中的 API 地址、Bearer Token 和 CA，不读取 Pod ServiceAccount，也不会回退到当前集群。
 
-| 模式 | 部署清单 | Kubernetes 连接来源 | 当前集群 RBAC |
-| --- | --- | --- | --- |
-| 集群内管理 | [`k8s/alert-forwarder-in-cluster.yaml`](k8s/alert-forwarder-in-cluster.yaml) | Pod ServiceAccount | 需要 |
-| 外部集群管理 | [`k8s/alert-forwarder-external-cluster.yaml`](k8s/alert-forwarder-external-cluster.yaml) | 基础设置/Secret 中的目标集群 URL、Token、CA | 不需要 |
+部署清单只创建 `Deployment` 和 `Service`，不再创建 ServiceAccount、Role、ClusterRole、Binding、ConfigMap、Secret 或 PVC。
 
-两套清单使用相同的 Namespace、Deployment、Service 和 PVC 名称，只能选择其中一套部署，不能同时执行。默认命名空间是 `logging`，默认 NodePort 是 `30751`，PVC 默认使用 `ebs-ssd` 存储类；部署到其他环境前可按实际情况调整。
-
-### 集群内管理模式
-
-该模式用于管理 Alert Forwarder 所在的 Kubernetes 集群。应用安装、更新、卸载、监控配置和巡检都通过 `alert-forwarder-inspector` ServiceAccount 执行。
-
-1. 创建命名空间和 Web Session Secret：
+1. 创建部署命名空间：
 
 ```bash
-kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n logging create secret generic alert-forwarder-secret \
-  --from-literal=WEB_SESSION_SECRET="$(openssl rand -hex 32)" \
-  --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace logging
 ```
 
 2. 部署并等待服务就绪：
 
 ```bash
-kubectl apply -f k8s/alert-forwarder-in-cluster.yaml
+kubectl apply -f k8s/alert-forwarder.yaml
 kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
 ```
 
-3. 检查运行状态并访问控制台：
-
-```bash
-kubectl -n logging get pod,service,pvc -l app=alert-forwarder
-kubectl -n logging port-forward service/alert-forwarder 8080:8080
-```
-
-浏览器访问 `http://127.0.0.1:8080`，进入“基础设置 / Kubernetes”，确认连接来源为“Alert Forwarder 当前集群”，然后执行连接测试。
-
-### 外部集群管理模式
-
-该模式用于让 Alert Forwarder 管理另一个 Kubernetes 集群。当前集群不会创建 Alert Forwarder 的 Role、ClusterRole 或绑定关系，并通过 `automountServiceAccountToken: false` 禁止 Pod 使用当前集群 Token。
-
-目标集群 Token 仍然需要具备业务应用安装、更新、卸载、监控组件管理和巡检所需权限。请在目标集群单独创建专用 ServiceAccount 和最小权限 RBAC，不要直接使用个人 kubeconfig 或长期有效的集群管理员凭据。
-
-1. 准备目标集群 Kubernetes API 地址、Bearer Token 和 CA 证书文件。
-
-2. 在运行 Alert Forwarder 的集群创建 Secret：
-
-```bash
-kubectl create namespace logging --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n logging create secret generic alert-forwarder-secret \
-  --from-literal=WEB_SESSION_SECRET="$(openssl rand -hex 32)" \
-  --from-literal=KUBERNETES_API_URL="https://TARGET_KUBERNETES_API:6443" \
-  --from-literal=KUBERNETES_BEARER_TOKEN="TARGET_CLUSTER_BEARER_TOKEN" \
-  --from-file=KUBERNETES_CA_PEM=/path/to/target-cluster-ca.crt \
-  --dry-run=client -o yaml | kubectl apply -f -
-```
-
-3. 部署并等待服务就绪：
-
-```bash
-kubectl apply -f k8s/alert-forwarder-external-cluster.yaml
-kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
-```
-
-4. 访问控制台并验证目标集群：
+3. 访问控制台：
 
 ```bash
 kubectl -n logging port-forward service/alert-forwarder 8080:8080
 ```
 
-浏览器访问 `http://127.0.0.1:8080`，进入“基础设置 / Kubernetes”，确认连接来源为“基础设置中的 Kubernetes 配置”，检查 API 地址后执行连接测试。连接成功后，应用商店、监控配置和巡检报告都会使用该目标集群。
+浏览器访问 `http://127.0.0.1:8080`，默认账号为 `admin` / `change-me`。登录后进入“基础设置 / Kubernetes”，填写目标集群 API 地址、Token 和 CA，并执行连接测试。
 
-### 已有数据切换模式
+### 创建目标集群账号
 
-Kubernetes 连接设置会持久化在 PVC 中的 SQLite 数据库。复用已有 `alert-forwarder-data` PVC 时，ConfigMap 不会覆盖数据库中已经保存的连接模式；部署完成后必须在“基础设置 / Kubernetes”中手动选择连接来源、保存并测试。新安装且数据库为空时，系统会使用所选清单中的默认连接模式初始化。
+基础设置页面内置了可复制的账号 Token YAML，仓库中也提供 [`k8s/examples/alert-forwarder-remote-account.yaml`](k8s/examples/alert-forwarder-remote-account.yaml)。默认示例在目标集群 `kube-system` 命名空间创建 `alert-forwarder-remote` ServiceAccount，并绑定 `cluster-admin`，以满足监控套件及 RBAC 安装需求。该账号权限较高，只应在受控运维环境使用。
 
-从集群内模式切换到外部集群模式时，应用外部集群清单不会自动删除旧 RBAC。确认没有其他 Alert Forwarder 实例复用这些资源后，可手动清理：
+应用示例后，可用以下命令获取连接参数：
 
 ```bash
-kubectl -n logging delete rolebinding/alert-forwarder-stack-manager role/alert-forwarder-stack-manager --ignore-not-found
-kubectl delete clusterrolebinding/alert-forwarder-inspector clusterrole/alert-forwarder-inspector --ignore-not-found
-kubectl -n logging delete serviceaccount/alert-forwarder-inspector --ignore-not-found
+# Kubernetes API 地址
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo
+
+# Bearer Token
+kubectl -n kube-system get secret alert-forwarder-remote-token -o jsonpath='{.data.token}' | base64 -d; echo
+
+# CA 证书 PEM
+kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d; echo
+```
+
+### 数据持久化
+
+最小清单默认把 `/data` 保存到节点目录 `/var/lib/alert-forwarder`，同一节点上的 Pod 重建可以保留 SQLite 数据和自动生成的 Web Session 密钥。Pod 漂移到其他节点时不会自动迁移数据；需要跨节点持久化时，请预先创建 PVC，并把 Deployment 中的 `hostPath` 替换为：
+
+```yaml
+volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: alert-forwarder-data
 ```
 
 ### 更新和卸载
 
-更新镜像或配置后重新应用对应模式的清单：
+更新镜像后重新应用清单：
 
 ```bash
-kubectl apply -f k8s/alert-forwarder-in-cluster.yaml
-# 或者
-kubectl apply -f k8s/alert-forwarder-external-cluster.yaml
+kubectl apply -f k8s/alert-forwarder.yaml
 kubectl -n logging rollout status deployment/alert-forwarder --timeout=300s
 ```
 
-卸载应用但保留 SQLite 数据：
+卸载 Deployment 和 Service，但保留节点上的 SQLite 数据：
 
 ```bash
-kubectl -n logging delete deployment/alert-forwarder service/alert-forwarder configmap/alert-forwarder-config
+kubectl -n logging delete deployment/alert-forwarder service/alert-forwarder
 ```
 
-如果确认不再需要历史数据，再单独删除 PVC 和 Secret。集群内模式还可以删除对应的 Role、RoleBinding、ClusterRole 和 ClusterRoleBinding。
-
-仓库还附带一套可通过 Kustomize 调整的基础示例，位于 [`k8s/`](k8s/)；包含：
-
-- `namespace.yaml`
-- `configmap.yaml`
-- `secret.example.yaml`
-- `rbac.yaml`
-- `pvc.yaml`
-- `deployment.yaml`
-- `service.yaml`
-- `kustomization.yaml`
-
-基础应用方式：
+仓库中的 Kustomize 示例也只引用 Deployment 和 Service，使用前需先创建 `monitoring` 命名空间：
 
 ```bash
+kubectl create namespace monitoring
 kubectl apply -k alert-forwarder/k8s/
 ```
 
-与当前线上版本一致的单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026080502.yaml`](k8s/alert-forwarder-quick-deploy-v2026080502.yaml)。快速清单和集群内清单在未找到 `alert-forwarder-secret` 时，会在数据 PVC 中自动生成并复用随机会话密钥；PVC 使用目标集群默认 StorageClass，NodePort 也由目标集群自动分配。外部集群模式仍必须提前创建包含目标集群 URL、Token 和 CA 的 Secret。
-
-该引导清单只启动 Alert Forwarder，并预先创建后续安装监控组件所需的固定名称最小权限。其余组件在登录控制台后，从“应用商店”按全部、应用分组或单个应用安装；每个应用的 YAML 安装清单都可以独立编辑和校验。
+单文件快速部署清单为 [`k8s/alert-forwarder-quick-deploy-v2026080601.yaml`](k8s/alert-forwarder-quick-deploy-v2026080601.yaml)，同样只包含 Deployment 和 Service。
 
 ## 日志
 
